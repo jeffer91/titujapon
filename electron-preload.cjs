@@ -12,3 +12,5 @@ contextBridge.exposeInMainWorld("TituSQLite",Object.freeze({
  diagnostics:()=>ipcRenderer.invoke("titu:diagnostics"),
  maintenance:()=>ipcRenderer.invoke("titu:maintenance")
 }));
+
+contextBridge.exposeInMainWorld("TituSchedule",Object.freeze({load:()=>ipcRenderer.invoke("titu:schedule-load"),save:value=>ipcRenderer.invoke("titu:schedule-save",value),clear:()=>ipcRenderer.invoke("titu:schedule-clear")}));
