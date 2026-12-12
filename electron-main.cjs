@@ -5,10 +5,12 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const host = "127.0.0.1", port = 43187, origin = "http://"+host+":"+port;
 let server, win, store;
-const {openStore}=require("./sqlite-store.cjs");
-function registerDatabase(){
-  store=openStore(path.join(app.getPath("userData"),"titujapon.sqlite"));
-  for(const name of ["info","snapshot","migrate","commit","query","statistics","detail","integrity"]){
+const {createStoreWorker}=require("./sqlite-worker.cjs");
+let closingDatabase=false;
+async function registerDatabase(){
+  store=createStoreWorker(path.join(app.getPath("userData"),"titujapon.sqlite"));
+  await store.ready;
+  for(const name of ["info","snapshot","migrate","commit","query","statistics","detail","integrity","diagnostics","maintenance"]){
     ipcMain.handle("titu:"+name,(event,arg)=>{
       if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||![origin+"/",origin+"/index.html"].includes(event.senderFrame.url))throw Error("Acceso local no autorizado.");
       return store[name](arg);
@@ -55,8 +57,8 @@ async function createWindow(){
 if(!app.requestSingleInstanceLock()) app.quit();
 else{
   app.on("second-instance",()=>{if(win){if(win.isMinimized())win.restore();win.focus()}});
-  app.whenReady().then(async()=>{registerDatabase();await startServer();await createWindow()}).catch(e=>{dialog.showErrorBox("TituJapón","No se pudo iniciar la aplicación. Comprueba npm install y que el puerto "+port+" esté libre.\n"+e.message);app.quit()});
+  app.whenReady().then(async()=>{await registerDatabase();await startServer();await createWindow()}).catch(e=>{dialog.showErrorBox("TituJapón","No se pudo iniciar la aplicación. Comprueba npm install y que el puerto "+port+" esté libre.\n"+e.message);app.quit()});
   app.on("activate",()=>{if(!win&&server?.listening)createWindow().catch(e=>dialog.showErrorBox("TituJapón",e.message))});
   app.on("window-all-closed",()=>{if(process.platform!=="darwin")app.quit()});
-  app.on("before-quit",()=>{server?.close();if(store){store.close();store=null}});
+  app.on("before-quit",event=>{if(closingDatabase){event.preventDefault();return}if(!store){server?.close();return}event.preventDefault();closingDatabase=true;const current=store;current.close().catch(e=>console.error("Cierre SQLite:",e.message)).finally(()=>{store=null;closingDatabase=false;server?.close();app.quit()})});
 }
