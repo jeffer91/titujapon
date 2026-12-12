@@ -8,7 +8,7 @@ let server, win, store;
 const {openStore}=require("./sqlite-store.cjs");
 function registerDatabase(){
   store=openStore(path.join(app.getPath("userData"),"titujapon.sqlite"));
-  for(const name of ["info","snapshot","migrate","commit","query","detail","integrity"]){
+  for(const name of ["info","snapshot","migrate","commit","query","statistics","detail","integrity"]){
     ipcMain.handle("titu:"+name,(event,arg)=>{
       if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||![origin+"/",origin+"/index.html"].includes(event.senderFrame.url))throw Error("Acceso local no autorizado.");
       return store[name](arg);
