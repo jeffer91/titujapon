@@ -10,6 +10,8 @@ on:
       - 'excel-worker.js'
       - 'excel-test.cjs'
       - 'import-queue-test.cjs'
+      - 'graduation-test.cjs'
+      - 'index.html'
       - 'cloud-backup.js'
       - 'firestore.rules'
       - 'package.json'
@@ -32,6 +34,8 @@ jobs:
         run: npm test
       - name: Cola, cotejo y horario de respaldo
         run: npm run test:import
+      - name: Alertas de graduación
+        run: npm run test:graduation
       - name: Rendimiento mixto 15.000
         run: npm run bench:mixed -- 15000
       - name: Rendimiento mixto 100.000
