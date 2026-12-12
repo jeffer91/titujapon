@@ -27,6 +27,16 @@ try{
  assert.equal(db.query({view:"nota",career,period,limit:1,offset:1}).total,2);
  assert.equal(db.query({view:"financial"}).rows[0].balance,50);
  assert.equal(db.detail(id).length,3);
+ const stats=db.statistics({career,period});
+ assert.equal(stats.students,1);
+ assert.equal(stats.grades,2);
+ assert.equal(stats.average,8.5);
+ assert.equal(stats.states.APROBADO,2);
+ assert.equal(stats.financial.total,50);
+ assert.equal(stats.financial.positive,1);
+ assert.equal(db.statistics({site:"QUITO"}).grades,0);
+ assert.equal(db.statistics({period:"__SIN_DATO__"}).matriculas,1);
+ assert.equal(db.query({view:"matricula",period:"__SIN_DATO__"}).total,1);
  const updated={...a,name:"ANA CORREGIDA",grade:9,balance:60};
  assert.equal(db.commit({expectedRev:3,records:[updated],history:legacy.history,issues:legacy.issues}).changed,1);
  assert.equal(db.query({view:"nota",search:"CORREG"}).total,1);
