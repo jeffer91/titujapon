@@ -1,6 +1,6 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict"),XLSX=require("xlsx");
-const script=fs.readFileSync(path.join(__dirname,"app.js"),"utf8").replace(/start\(\);\s*$/,"");
+const script=fs.readFileSync(path.join(__dirname,"app.js"),"utf8").replace(/(?:if\(typeof document!=="undefined"\))?start\(\);\s*$/,"");
 const t=new Function("window",script+"\nreturn {parseRows,matrixRows,plan,empty,validBackup};")({});
 const paths=process.argv.slice(2);if(!paths.length){console.error('Uso: npm run test:excel -- "archivo1.xlsx" "archivo2.xlsx"');process.exitCode=1;}
 else{
