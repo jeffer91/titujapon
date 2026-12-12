@@ -1,4 +1,4 @@
-# TituJapón — 0.7
+# TituJapón — 0.8
 
 ## Modo escritorio (Windows, macOS, Linux)
 Requisitos: Git y Node.js 22.13 o superior, con npm. Desde la terminal:
@@ -50,3 +50,14 @@ Carga compacta, registro de períodos desde el campo de carga y catálogo persis
 
 ## Versión 0.7: ficha estudiantil
 Nueva pantalla con búsqueda por identificación o nombre, resultados paginados, ficha única por identificación y acceso desde Base de datos. SQLite utiliza sus consultas indexadas; web conserva la alternativa IndexedDB. Datos personales y variantes, filtros por período y carrera, matrículas, calificaciones, estados, saldo agrupado sin sumar repetidos, conflictos, referencias a archivos y filas, incidencias por identificación, edición de registros e impresión. Las incidencias y contactos abarcan toda la ficha; las tablas académicas y financieras se filtran. Los datos sin período se mantienen separados. La matriz de cursos todavía no se importa y la sección de cursos informa esa limitación; no se certifican requisitos de titulación. No hay cambios de esquema ni nuevas dependencias. Cinco pruebas sintéticas de consolidación y filtros superadas; falta comprobar la interfaz y la impresión en Electron.
+
+## Versión 0.8 — importador universal
+Los tres formatos reconocidos son matriculados y materias reprobadas, calificaciones/saldos (cualquier período compatible) y matriculados en cursos/escuela. Los cuatro Excel de referencia suman 14.965 filas originales: 2.173 matrículas, 2.899 calificaciones 2026, 332 calificaciones 2027 y 9.561 inscripciones en cursos. Se comprobó que los cuatro declaran erróneamente la dimensión A1; la lectura usa nodim y reconstruye el rango a partir de las celdas. Los datos no se incluyen en el repositorio.
+
+Cursos: nuevo catálogo y tabla relacional de inscripciones con 13 índices B-tree adicionales y FTS5 opcional. Identidad compartida por cédula; clave de inscripción compuesta por identificación, curso, paralelo y fechas. Se conserva la nota original (incluido cero), el estado institucional, retiro, fechas, género, sede, contacto, coordinación, jornada original, registro, actividad, cierre y fuente. Nivel vacío permitido; identificación inválida y conflictos se retienen para revisión. Categorías sugeridas por reglas, no certifican requisitos. La columna JORNADA de cursos se conserva como jornada original, sin inferir modalidad.
+
+El período de calificaciones se toma de su encabezado; las matrículas sin período requieren asignación manual. La matriz de cursos contiene varios grupos y no declara período general: referencias del nombre son orientativas; confirma por grupo curso/paralelo/fechas o conserva sin confirmar. El período general no se aplica automáticamente a cursos. Las confirmaciones no cambian la clave de la inscripción. Si se reimporta con un período contradictorio, se retiene para revisión. Los períodos históricos sin dato no se alteran automáticamente.
+
+La vista previa coteja identificaciones válidas de cursos con registros previos y matrículas/calificaciones de la misma carga. Base de datos, ficha, estadísticas y respaldos incorporan cursos. Se separan los estados de cursos y asignaturas, y se preserva el cálculo financiero exclusivo de notas. SQLite migra la estructura de forma transaccional; la versión web sigue usando IndexedDB. No se cambian reglas ni sincronización remota de Firebase; el respaldo cifrado usa el formato compatible ampliado. No hay certificación automática de requisitos.
+
+Pruebas: `npm.cmd run check`, `npm.cmd test` y `npm.cmd run test:excel -- "ruta1.xlsx" "ruta2.xlsx" "ruta3.xlsx" "ruta4.xlsx"` (PowerShell). La última prueba procesa en memoria, muestra conteos por archivo y prueba reimportación, sin guardar ni sincronizar expedientes. Se verificaron encabezados, dimensiones y cantidades de los cuatro archivos originales y 11 comprobaciones sintéticas del importador. Queda pendiente ejecutar la prueba integral de lectura con SheetJS, migración SQLite y la interfaz en Electron/Windows.
