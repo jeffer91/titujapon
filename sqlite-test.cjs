@@ -1,0 +1,54 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {mkdtempSync,rmSync}=require("node:fs");
+const {tmpdir}=require("node:os");
+const path=require("node:path");
+const {openStore}=require("./sqlite-store.cjs");
+const dir=mkdtempSync(path.join(tmpdir(),"titu-sqlite-test-"));
+let db;
+const id="0123456789",period="CONVALIDACION 2026",career="CARRERA A";
+const make=(type,subject="",balance=null)=>{
+ const r={type,id,name:"ANA PRUEBA",career,level:"3",modality:"HÍBRIDA",shift:"NOCTURNA",period:type==="nota"?period:"",origins:[{source:"FICTICIO",row:2,original:{}}]};
+ if(type==="matricula"){Object.assign(r,{site:"QUITO",failedAssigned:0,failedRecord:1});r.key=JSON.stringify([type,id,career,"3","QUITO","HIBRIDA","NOCTURNA",""])}
+ else{Object.assign(r,{subject,teacher:"DOCENTE FICTICIO",grade:8.5,attendance:90,status:"APROBADO",balance});r.key=JSON.stringify([type,id,career,"3","HIBRIDA","NOCTURNA",period,subject])}
+ return r;
+};
+try{
+ db=openStore(path.join(dir,"test.sqlite"));
+ const m=make("matricula"),a=make("nota","ASIGNATURA A",50),b=make("nota","ASIGNATURA B",50);
+ assert.equal(db.info().migrated,0);
+ const legacy={version:1,rev:3,records:[m,a,b],history:[{date:"2026-01-01",type:"prueba"}],issues:[{kind:"ficticia"}]};
+ assert.equal(db.migrate(legacy).count,3);
+ assert.equal(db.migrate(legacy).migrated,false);
+ assert.equal(db.snapshot().records.length,3);
+ assert.equal(db.query({view:"students",search:"012345"}).total,1);
+ assert.equal(db.query({view:"students",search:"PRUE"}).total,1);
+ assert.equal(db.query({view:"nota",career,period,limit:1,offset:1}).rows.length,1);
+ assert.equal(db.query({view:"nota",career,period,limit:1,offset:1}).total,2);
+ assert.equal(db.query({view:"financial"}).rows[0].balance,50);
+ assert.equal(db.detail(id).length,3);
+ const updated={...a,name:"ANA CORREGIDA",grade:9,balance:60};
+ assert.equal(db.commit({expectedRev:3,records:[updated],history:legacy.history,issues:legacy.issues}).changed,1);
+ assert.equal(db.query({view:"nota",search:"CORREG"}).total,1);
+ assert.match(db.query({view:"financial"}).rows[0].balance,/CONFLICTO/);
+ assert.throws(()=>db.commit({expectedRev:3,records:[],history:[],issues:[]}));
+ const invalid={...b,grade:15};
+ assert.throws(()=>db.commit({expectedRev:4,records:[{...updated,grade:7},invalid],history:[],issues:[]}));
+ assert.equal(db.detail(id).find(r=>r.key===a.key).grade,9);
+ assert.equal(db.snapshot().history.length,1);
+ assert.equal(db.integrity().foreignKeys,0);
+ assert.deepEqual(db.integrity().integrity,["ok"]);
+ db.close();db=openStore(path.join(dir,"test.sqlite"));
+ assert.equal(db.snapshot().rev,4);assert.equal(db.snapshot().records.length,3);
+ console.log("OK: migración, persistencia, búsqueda, índices, paginación, saldos, revisiones, rollback e integridad.");
+ if(process.argv.includes("--bench")){
+  const n=100000,records=[];
+  for(let i=0;i<n;i++){
+   const student=String(i+1000000000),r=make("nota","ASIGNATURA A",0);r.id=student;r.name="ESTUDIANTE FICTICIO "+student;r.key=JSON.stringify(["nota",student,career,"3","HIBRIDA","NOCTURNA",period,r.subject]);records.push(r);
+  }
+  console.time("Importación 100.000");db.commit({expectedRev:4,records,history:legacy.history,issues:legacy.issues});console.timeEnd("Importación 100.000");
+  console.time("Consulta paginada 100.000");assert.equal(db.query({view:"nota",career,period,limit:50}).rows.length,50);console.timeEnd("Consulta paginada 100.000");
+  console.time("Búsqueda identificación");assert.equal(db.query({view:"students",search:"1000099999"}).total,1);console.timeEnd("Búsqueda identificación");
+  assert.equal(db.integrity().foreignKeys,0);
+ }
+}finally{if(db)db.close();rmSync(dir,{recursive:true,force:true})}
