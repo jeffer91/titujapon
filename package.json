@@ -1,16 +1,17 @@
 {
   "name": "titujapon",
   "productName": "TituJapón",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Gestión académica de titulación, modo escritorio y web",
   "main": "electron-main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check electron-main.cjs && node --check app.js && node --check firebase-connection.js && node --check cloud-backup.js && node --check sqlite-store.cjs && node --check electron-preload.cjs && node --check sqlite-test.cjs && node --check excel-test.cjs",
+    "check": "node --check electron-main.cjs && node --check app.js && node --check firebase-connection.js && node --check cloud-backup.js && node --check sqlite-store.cjs && node --check electron-preload.cjs && node --check sqlite-test.cjs && node --check excel-test.cjs && node --check sqlite-worker.cjs && node --check excel-worker.js && node --check mixed-bench.cjs",
     "test": "node --no-warnings sqlite-test.cjs",
     "bench": "node --no-warnings sqlite-test.cjs --bench",
-    "test:excel": "node excel-test.cjs"
+    "test:excel": "node excel-test.cjs",
+    "bench:mixed": "node --no-warnings mixed-bench.cjs"
   },
   "engines": {
     "node": ">=22.13.0"
