@@ -1,4 +1,4 @@
-# TituJapón — 0.5
+# TituJapón — 0.6
 
 ## Modo escritorio (Windows, macOS, Linux)
 Requisitos: Git y Node.js 22.13 o superior, con npm. Desde la terminal:
@@ -44,3 +44,6 @@ Pruebas sintéticas del núcleo: formato matriculados, duplicados, identificaci�
 
 ## Pruebas reproducibles
 `npm run check` comprueba sintaxis; `npm test` crea una base temporal ficticia, verifica migración, rollback, búsqueda, paginación, integridad y persistencia; `npm run bench` añade una prueba sintética de 100.000 registros. Los datos de prueba se eliminan al terminar y no se conectan a Firebase. Pendiente ejecutar el conjunto completo y la migración de Electron en Windows con el perfil real. Se verificó localmente un esquema SQL representativo con FTS5, actualización de índices, consulta agrupada, plan de índice compuesto e integridad.
+
+## Versión 0.6
+Carga compacta, registro de períodos desde el campo de carga y catálogo persistente. Se conserva el período del encabezado de cada matriz; cuando no consta, debe elegirse uno común para esos archivos (si corresponden a períodos diferentes, cargar por separado). La vista previa identifica el origen del período por hoja. Los registros históricos sin período conservan sus claves; se pueden localizar con el filtro Sin período, y no se reasignan ni eliminan automáticamente. Registrar un período no crea estudiantes. La pantalla Estadísticas combina período, carrera, sede, modalidad, jornada y nivel, con agregaciones SQLite en Electron y alternativa en memoria en web. La sede solo filtra datos explícitos, no se infiere para calificaciones. Indicadores de asignaturas, no de titulación; los saldos se cuentan por estudiante y período sin duplicarlos. Pruebas sintéticas de interpretación de períodos y estadísticas web superadas; pruebas SQLite ampliadas en npm test, pendientes de ejecución integral en escritorio.
