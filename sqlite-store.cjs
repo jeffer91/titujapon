@@ -9,7 +9,7 @@ function openStore(file){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;");
  const version=db.prepare("PRAGMA user_version").get().user_version;
- if(version>4){db.close();throw Error("La base fue creada con una versión más reciente.");}
+ if(version>5){db.close();throw Error("La base fue creada con una versión más reciente.");}
  if(version===0){
   db.exec("BEGIN IMMEDIATE");
   try{
@@ -54,8 +54,25 @@ function openStore(file){
    db.exec("PRAGMA user_version=4; COMMIT");
   }catch(e){db.exec("ROLLBACK");if(!/no such module|no such tokenizer|unknown tokenizer/i.test(e.message)){db.close();throw e}}
  }
+ if(version<5){
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   for(const t of [...tables,"inscripciones_cursos"]){
+    for(const [suffix,cols] of [["period_modality","period,modality,id"],["period_shift","period,shift,id"],["period_level","period,level,id"]])db.exec("CREATE INDEX IF NOT EXISTS idx_"+t+"_"+suffix+" ON "+t+"("+cols+")");
+    // The old id-only index is covered by id,period; retain other indexes until measured.
+    db.exec("DROP INDEX IF EXISTS idx_"+(t==="inscripciones_cursos"?"cursos":t)+"_id");
+   }
+   db.exec("PRAGMA user_version=5; COMMIT");
+  }catch(e){db.exec("ROLLBACK");db.close();throw e}
+ }
  const hasFts=db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('matriculas_fts','calificaciones_fts','inscripciones_cursos_fts')").get().n===3;
- const statements=new Map(), stmt=sql=>{if(!statements.has(sql))statements.set(sql,db.prepare(sql));return statements.get(sql)};
+ const statements=new Map(),statsCache=new Map();
+ const stmt=sql=>{if(statements.has(sql)){const s=statements.get(sql);statements.delete(sql);statements.set(sql,s);return s}const s=db.prepare(sql);statements.set(sql,s);if(statements.size>128)statements.delete(statements.keys().next().value);return s};
+ let commitsSinceOptimize=0;
+ function optimize(){try{db.exec("PRAGMA optimize");return true}catch{return false}}
+ optimize();
+ function afterWrite(){statsCache.clear();if(++commitsSinceOptimize>=10){optimize();commitsSinceOptimize=0}}
+
  const meta=()=>stmt("SELECT rev,migrated FROM metadata WHERE id=1").get();
  function transaction(fn){db.exec("BEGIN IMMEDIATE");try{const x=fn();db.exec("COMMIT");return x}catch(e){db.exec("ROLLBACK");throw e}}
  function validate(r){
@@ -76,8 +93,8 @@ function openStore(file){
  }
  function log(t,items){if(!Array.isArray(items))throw Error("Historial inválido.");if(t==="importaciones"){const addPeriod=stmt("INSERT OR IGNORE INTO periodos(nombre) VALUES(?)");for(const h of items){for(const p of [h.period,...(Array.isArray(h.files)?h.files.flatMap(f=>[f.period,...(Array.isArray(f.periods)?f.periods:[])]):[])])if(typeof p==="string"&&p.trim()&&p.length<=500)addPeriod.run(p)}}const existing=stmt("SELECT payload FROM "+t+" ORDER BY seq").all();let prefix=0;while(prefix<existing.length&&prefix<items.length&&existing[prefix].payload===json(items[prefix]))prefix++;if(prefix<existing.length)stmt("DELETE FROM "+t+" WHERE seq>?").run(prefix);const add=stmt("INSERT INTO "+t+"(seq,payload) VALUES(?,?)");for(let i=prefix;i<items.length;i++)add.run(i+1,json(items[i]));}
  function snapshot(){const m=meta();return {version:1,rev:m.rev,records:stmt("SELECT payload FROM registros ORDER BY type,key").all().map(r=>parse(r.payload)),history:stmt("SELECT payload FROM importaciones ORDER BY seq").all().map(r=>parse(r.payload)),issues:stmt("SELECT payload FROM incidencias ORDER BY seq").all().map(r=>parse(r.payload))}}
- function migrate(legacy){return transaction(()=>{const m=meta();if(m.migrated)return {rev:m.rev,migrated:false};if(m.rev!==0||stmt("SELECT COUNT(*) AS n FROM registros").get().n!==0)throw Error("SQLite no está vacía; no se puede migrar automáticamente.");if(!legacy||legacy.version!==1||!Array.isArray(legacy.records)||!Number.isSafeInteger(legacy.rev)||legacy.rev<0)throw Error("Respaldo local anterior inválido.");const keys=new Set();for(const r of legacy.records){if(keys.has(r.key))throw Error("Duplicado en la base anterior.");keys.add(r.key);put(r);}log("importaciones",legacy.history);log("incidencias",legacy.issues);const rev=Math.max(1,legacy.rev);stmt("UPDATE metadata SET rev=?,migrated=1 WHERE id=1").run(rev);return {rev,migrated:true,count:keys.size}})}
- function commit(change){return transaction(()=>{const m=meta();if(!m.migrated||!change||change.expectedRev!==m.rev)throw Error("La base cambió. Recarga antes de guardar.");if(!Array.isArray(change.records))throw Error("Cambios inválidos.");const keys=new Set();for(const r of change.records){if(keys.has(r.key))throw Error("Clave repetida en los cambios.");keys.add(r.key);put(r);}log("importaciones",change.history);log("incidencias",change.issues);stmt("UPDATE metadata SET rev=rev+1 WHERE id=1").run();return {rev:m.rev+1,changed:keys.size}})}
+ function migrate(legacy){const result=transaction(()=>{const m=meta();if(m.migrated)return {rev:m.rev,migrated:false};if(m.rev!==0||stmt("SELECT COUNT(*) AS n FROM registros").get().n!==0)throw Error("SQLite no está vacía; no se puede migrar automáticamente.");if(!legacy||legacy.version!==1||!Array.isArray(legacy.records)||!Number.isSafeInteger(legacy.rev)||legacy.rev<0)throw Error("Respaldo local anterior inválido.");const keys=new Set();for(const r of legacy.records){if(keys.has(r.key))throw Error("Duplicado en la base anterior.");keys.add(r.key);put(r);}log("importaciones",legacy.history);log("incidencias",legacy.issues);const rev=Math.max(1,legacy.rev);stmt("UPDATE metadata SET rev=?,migrated=1 WHERE id=1").run(rev);return {rev,migrated:true,count:keys.size}});if(result.migrated){afterWrite();optimize()}return result}
+ function commit(change){const result=transaction(()=>{const m=meta();if(!m.migrated||!change||change.expectedRev!==m.rev)throw Error("La base cambió. Recarga antes de guardar.");if(!Array.isArray(change.records))throw Error("Cambios inválidos.");const keys=new Set();for(const r of change.records){if(keys.has(r.key))throw Error("Clave repetida en los cambios.");keys.add(r.key);put(r);}log("importaciones",change.history);log("incidencias",change.issues);stmt("UPDATE metadata SET rev=rev+1 WHERE id=1").run();return {rev:m.rev+1,changed:keys.size}});afterWrite();if(result.changed>=1000){optimize();commitsSinceOptimize=0}return result}
  function query(options={}){
   const {view="students",career="",period="",search="",offset=0,limit=50}=options;
   if(!["students","matricula","nota","financial","curso"].includes(view)||!Number.isSafeInteger(offset)||offset<0||!(limit===null||(Number.isSafeInteger(limit)&&limit>0&&limit<=500)))throw Error("Consulta inválida.");
@@ -97,7 +114,7 @@ function openStore(file){
   return {rows,total};
  }
 
- function statistics(filters={}){
+ function computeStatistics(filters={}){
   const clauses=[],args=[];
   for(const k of ["period","career","site","modality","shift","level"]){const v=filters[k];if(v===undefined||v==="")continue;if(typeof v!=="string"||v.length>500)throw Error("Filtro inválido.");if(v==="__SIN_DATO__")clauses.push("("+k+" IS NULL OR "+k+"='')");else{clauses.push(k+"=?");args.push(v)}}
   const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
@@ -111,9 +128,28 @@ function openStore(file){
   const categories=stmt("SELECT category AS label,COUNT(*) AS count FROM inscripciones_cursos"+where+" GROUP BY category ORDER BY count DESC,label").all(...args);
   return {...counts,states,courseStates,categories,financial,careers:groups("career"),periods:groups("period")};
  }
+ function statistics(filters={}){
+  const fields=["period","career","site","modality","shift","level"];
+  const k=json([meta().rev,...fields.map(f=>filters[f]??"")]);if(statsCache.has(k)){const result=statsCache.get(k);statsCache.delete(k);statsCache.set(k,result);return result}
+  const result=computeStatistics(filters);statsCache.set(k,result);if(statsCache.size>32)statsCache.delete(statsCache.keys().next().value);return result;
+ }
+ function diagnostics(){
+  const scalar=name=>Object.values(db.prepare("PRAGMA "+name).get())[0];
+  const count=t=>stmt("SELECT COUNT(*) AS n FROM "+t).get().n;
+  const plans={};
+  for(const [name,sql,args] of [
+   ["ficha","SELECT payload FROM registros WHERE id=?",["0000000000"]],
+   ["cursos_periodo_carrera","SELECT key FROM inscripciones_cursos WHERE career=? AND period=? ORDER BY id",["FICTICIO","FICTICIO"]],
+   ["periodo_modalidad","SELECT id FROM inscripciones_cursos WHERE period=? AND modality=?",["FICTICIO","FICTICIO"]],
+   ["periodo_jornada","SELECT id FROM inscripciones_cursos WHERE period=? AND shift=?",["FICTICIO","FICTICIO"]],
+   ["periodo_nivel","SELECT id FROM calificaciones WHERE period=? AND level=?",["FICTICIO","FICTICIO"]]
+  ])plans[name]=db.prepare("EXPLAIN QUERY PLAN "+sql).all(...args).map(r=>r.detail);
+  return {schema:scalar("user_version"),journal:scalar("journal_mode"),foreignKeys:scalar("foreign_keys"),pageBytes:scalar("page_size")*scalar("page_count"),freeBytes:scalar("page_size")*scalar("freelist_count"),indexes:info().indexes,fts:hasFts,counts:{students:count("estudiantes"),matriculas:count("matriculas"),grades:count("calificaciones"),courses:count("inscripciones_cursos")},cacheEntries:statsCache.size,plans};
+ }
+ function maintenance(){const optimized=optimize();const checkpoint=db.prepare("PRAGMA wal_checkpoint(PASSIVE)").get();return {optimized,checkpoint,diagnostics:diagnostics()}}
  function detail(id){if(typeof id!=="string"||!/^\d{10}$/.test(id))throw Error("Identificación inválida.");return stmt("SELECT payload FROM registros WHERE id=? ORDER BY type,key").all(id).map(r=>parse(r.payload))}
  function info(){return {...meta(),file,engine:"SQLite",fts:hasFts,students:stmt("SELECT COUNT(*) AS n FROM estudiantes").get().n,records:stmt("SELECT COUNT(*) AS n FROM registros").get().n,indexes:stmt("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='index' AND name LIKE 'idx_%'").get().n}}
  function integrity(){return {integrity:stmt("PRAGMA integrity_check").all().map(x=>Object.values(x)[0]),foreignKeys:stmt("PRAGMA foreign_key_check").all().length}}
- return {snapshot,migrate,commit,query,statistics,detail,info,integrity,close:()=>db.close()};
+ return {snapshot,migrate,commit,query,statistics,detail,info,integrity,diagnostics,maintenance,close:()=>{optimize();db.close()}};
 }
 module.exports={openStore};
