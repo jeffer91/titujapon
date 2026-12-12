@@ -308,7 +308,8 @@ async function openStudent(id,keepFilters=false){
   if(emails.length>1)warnings.push("Varios correos registrados.");
   if(phones.length>1)warnings.push("Varios teléfonos registrados.");
   $("student-personal").replaceChildren(...[["Correo institucional",showValues(rs,"email")],["Teléfono",showValues(rs,"phone")],["Carreras registradas",showValues(rs,"career")],["Sedes registradas",showValues(rs,"site")],["Períodos registrados",showValues(rs,"period")],["Coordinación",showValues(rs,"coordination")]].map(([k,v])=>studentField(k,v)));
-  msg("student-alert",warnings.join(" "),"warn");
+  const reviews=graduationReviews(state.history);table($("student-graduation"),["Carrera","Estado verificado","Fuente","Fecha"],[...new Map(rs.map(r=>[norm(r.career),r.career])).values()].map(career=>{const r=reviews.get(graduationKey(id,career));return [career,r?.status==="pending"?graduationLabels.pending:r?.status==="graduated"?graduationLabels.graduated:"Sin verificar",r?.source||"—",r?.date||"—"]}));
+ msg("student-alert",warnings.join(" "),"warn");
   for(const [input,k,old] of [["student-period","period",oldPeriod],["student-career","career",oldCareer]]){const s=$(input);s.replaceChildren(new Option("Todos",""),...(k==="period"?[...new Set(distinct(rs,k).map(normalizePeriod))]:distinct(rs,k)).map(x=>new Option(x,x)));if(rs.some(r=>!r[k]))s.append(new Option("Sin información",noValue));s.value=[...s.options].some(o=>o.value===old)?old:""}
   $("student-sheet").hidden=false;renderStudent();msg("student-status","");
  }catch(e){if(token===studentDetailToken)msg("student-status","No se pudo abrir la ficha: "+e.message,"error")}
