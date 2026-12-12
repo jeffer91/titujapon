@@ -68,7 +68,20 @@ try{
  assert.equal(db.integrity().foreignKeys,0);
  assert.deepEqual(db.integrity().integrity,["ok"]);
  db.close();db=openStore(path.join(dir,"test.sqlite"));assert.equal(db.detail(id).length,4);
- console.log("OK: migración, persistencia, búsqueda, índices, paginación, saldos, cursos, períodos, revisiones, rollback e integridad.");
+ const aliasDb=openStore(path.join(dir,"aliases.sqlite"));
+ try{
+  const alias=(raw,subject)=>{const r={...make("nota",subject,50),period:raw};r.key=JSON.stringify(["nota",id,career,"3","HIBRIDA","NOCTURNA",raw,subject]);return r};
+  const first=alias("ABRIL 2026 A SEPTIEMBRE 2026","MATERIA A"),second=alias("ABRIL 2026 – SEPTIEMBRE 2026","MATERIA B");
+  aliasDb.migrate({version:1,rev:1,records:[first,second],history:[],issues:[]});
+  const canonical="ABRIL 2026 - SEPTIEMBRE 2026";
+  assert.equal(aliasDb.query({view:"nota",period:canonical}).total,2);
+  assert.equal(aliasDb.query({view:"financial",period:canonical}).total,1);
+  assert.equal(aliasDb.statistics({period:canonical}).financial.total,50);
+  assert.equal(aliasDb.statistics().periods.length,1);
+  assert.equal(aliasDb.snapshot().records[0].period,first.period);
+  assert.equal(aliasDb.integrity().foreignKeys,0);
+ }finally{aliasDb.close()}
+ console.log("OK: migración, persistencia, búsqueda, índices, paginación, saldos, cursos, períodos equivalentes, revisiones, rollback e integridad.");
  if(process.argv.includes("--bench")){
   const n=100000,records=[];
   for(let i=0;i<n;i++){
