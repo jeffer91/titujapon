@@ -64,7 +64,7 @@ function openStore(file){
   const source=view==="matricula"?"matriculas":view==="nota"||view==="financial"?"calificaciones":"registros";
   const clauses=[],args=[];
   if(career){clauses.push("career=?");args.push(String(career))}
-  if(period){clauses.push("period=?");args.push(String(period))}
+  if(period==="__SIN_DATO__"){clauses.push("(period IS NULL OR period=\x27\x27)")}else if(period){clauses.push("period=?");args.push(String(period))}
   const q=normalize(search);
   if(q){if(/^\d+$/.test(q)){clauses.push("id>=? AND id<?");args.push(q,q+"\uffff")}else if(hasFts&&[...q].length>=3){const phrase='"'+q.replace(/"/g,'""')+'"';const active=source==="registros"?tables:[source];clauses.push("key IN ("+active.map(t=>"SELECT a.key FROM "+t+" a JOIN "+t+"_fts ON a.rowid="+t+"_fts.rowid WHERE "+t+"_fts MATCH ?").join(" UNION ALL ")+")");args.push(...active.map(()=>phrase));clauses.push("instr(name_norm,?)>0");args.push(q)}else{clauses.push("instr(name_norm,?)>0");args.push(q)}}
   const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
@@ -81,7 +81,6 @@ function openStore(file){
   const clauses=[],args=[];
   for(const k of ["period","career","site","modality","shift","level"]){const v=filters[k];if(v===undefined||v==="")continue;if(typeof v!=="string"||v.length>500)throw Error("Filtro inválido.");if(v==="__SIN_DATO__")clauses.push("("+k+" IS NULL OR "+k+"='')");else{clauses.push(k+"=?");args.push(v)}}
   const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
-  const filter=(extra)=>where?where+" AND "+extra:" WHERE "+extra;
   const counts=stmt("SELECT COUNT(DISTINCT id) AS students,COUNT(CASE WHEN type='matricula' THEN 1 END) AS matriculas,COUNT(CASE WHEN type='nota' THEN 1 END) AS grades,AVG(CASE WHEN type='nota' THEN grade END) AS average FROM registros"+where).get(...args);
   const states={APROBADO:0,REPROBADO:0,"EN CURSO":0,SUPLETORIO:0,OTROS:0};
   for(const r of stmt("SELECT status,COUNT(*) AS n FROM calificaciones"+where+" GROUP BY status").all(...args))states[Object.hasOwn(states,r.status)?r.status:"OTROS"]+=r.n;
