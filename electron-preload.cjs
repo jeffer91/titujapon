@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("TituSQLite",Object.freeze({
  migrate:legacy=>ipcRenderer.invoke("titu:migrate",legacy),
  commit:changes=>ipcRenderer.invoke("titu:commit",changes),
  query:options=>ipcRenderer.invoke("titu:query",options),
+ statistics:filters=>ipcRenderer.invoke("titu:statistics",filters),
  detail:id=>ipcRenderer.invoke("titu:detail",id),
  integrity:()=>ipcRenderer.invoke("titu:integrity")
 }));
