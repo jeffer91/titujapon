@@ -54,7 +54,7 @@ function openStore(file){
   const values=[r.key,r.id,r.name,normalize(r.name),r.career,r.period||null,r.site||null,r.modality||null,r.shift||null,r.level,r.subject||null,r.teacher||null,r.status||null,r.grade??null,r.attendance??null,r.balance??null,json(r)];
   stmt("INSERT INTO "+t+"("+fields.join(",")+") VALUES("+fields.map(()=>"?").join(",")+") ON CONFLICT(key) DO UPDATE SET "+fields.slice(1).map(f=>f+"=excluded."+f).join(",")+" WHERE "+t+".payload<>excluded.payload").run(...values);
  }
- function log(t,items){if(!Array.isArray(items))throw Error("Historial inválido.");const existing=stmt("SELECT payload FROM "+t+" ORDER BY seq").all();let prefix=0;while(prefix<existing.length&&prefix<items.length&&existing[prefix].payload===json(items[prefix]))prefix++;if(prefix<existing.length)stmt("DELETE FROM "+t+" WHERE seq>?").run(prefix);const add=stmt("INSERT INTO "+t+"(seq,payload) VALUES(?,?)");for(let i=prefix;i<items.length;i++)add.run(i+1,json(items[i]));}
+ function log(t,items){if(!Array.isArray(items))throw Error("Historial inválido.");if(t==="importaciones"){const addPeriod=stmt("INSERT OR IGNORE INTO periodos(nombre) VALUES(?)");for(const h of items){for(const p of [h.period,...(Array.isArray(h.files)?h.files.map(f=>f.period):[])])if(typeof p==="string"&&p.trim()&&p.length<=500)addPeriod.run(p)}}const existing=stmt("SELECT payload FROM "+t+" ORDER BY seq").all();let prefix=0;while(prefix<existing.length&&prefix<items.length&&existing[prefix].payload===json(items[prefix]))prefix++;if(prefix<existing.length)stmt("DELETE FROM "+t+" WHERE seq>?").run(prefix);const add=stmt("INSERT INTO "+t+"(seq,payload) VALUES(?,?)");for(let i=prefix;i<items.length;i++)add.run(i+1,json(items[i]));}
  function snapshot(){const m=meta();return {version:1,rev:m.rev,records:stmt("SELECT payload FROM registros ORDER BY type,key").all().map(r=>parse(r.payload)),history:stmt("SELECT payload FROM importaciones ORDER BY seq").all().map(r=>parse(r.payload)),issues:stmt("SELECT payload FROM incidencias ORDER BY seq").all().map(r=>parse(r.payload))}}
  function migrate(legacy){return transaction(()=>{const m=meta();if(m.migrated)return {rev:m.rev,migrated:false};if(m.rev!==0||stmt("SELECT COUNT(*) AS n FROM registros").get().n!==0)throw Error("SQLite no está vacía; no se puede migrar automáticamente.");if(!legacy||legacy.version!==1||!Array.isArray(legacy.records)||!Number.isSafeInteger(legacy.rev)||legacy.rev<0)throw Error("Respaldo local anterior inválido.");const keys=new Set();for(const r of legacy.records){if(keys.has(r.key))throw Error("Duplicado en la base anterior.");keys.add(r.key);put(r);}log("importaciones",legacy.history);log("incidencias",legacy.issues);const rev=Math.max(1,legacy.rev);stmt("UPDATE metadata SET rev=?,migrated=1 WHERE id=1").run(rev);return {rev,migrated:true,count:keys.size}})}
  function commit(change){return transaction(()=>{const m=meta();if(!m.migrated||!change||change.expectedRev!==m.rev)throw Error("La base cambió. Recarga antes de guardar.");if(!Array.isArray(change.records))throw Error("Cambios inválidos.");const keys=new Set();for(const r of change.records){if(keys.has(r.key))throw Error("Clave repetida en los cambios.");keys.add(r.key);put(r);}log("importaciones",change.history);log("incidencias",change.issues);stmt("UPDATE metadata SET rev=rev+1 WHERE id=1").run();return {rev:m.rev+1,changed:keys.size}})}
@@ -76,9 +76,23 @@ function openStore(file){
   const rows=stmt(sql).all(...args,...(limit===null?[]:[limit,offset])).map(r=>{if(!grouped)return parse(r.payload);const balances=parse(r.balances).filter(x=>x!==null);return {id:r.id,name:parse(r.names).join(" / "),career:parse(r.careers).join(" / "),period:parse(r.periods).filter(Boolean).join(" / "),balance:balances.length===1?balances[0]:balances.length>1?"CONFLICTO: "+balances.join(" / "):null}});
   return {rows,total};
  }
+
+ function statistics(filters={}){
+  const clauses=[],args=[];
+  for(const k of ["period","career","site","modality","shift","level"]){const v=filters[k];if(v===undefined||v==="")continue;if(typeof v!=="string"||v.length>500)throw Error("Filtro inválido.");if(v==="__SIN_DATO__")clauses.push("("+k+" IS NULL OR "+k+"='')");else{clauses.push(k+"=?");args.push(v)}}
+  const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
+  const filter=(extra)=>where?where+" AND "+extra:" WHERE "+extra;
+  const counts=stmt("SELECT COUNT(DISTINCT id) AS students,COUNT(CASE WHEN type='matricula' THEN 1 END) AS matriculas,COUNT(CASE WHEN type='nota' THEN 1 END) AS grades,AVG(CASE WHEN type='nota' THEN grade END) AS average FROM registros"+where).get(...args);
+  const states={APROBADO:0,REPROBADO:0,"EN CURSO":0,SUPLETORIO:0,OTROS:0};
+  for(const r of stmt("SELECT status,COUNT(*) AS n FROM calificaciones"+where+" GROUP BY status").all(...args))states[Object.hasOwn(states,r.status)?r.status:"OTROS"]+=r.n;
+  const money=stmt("SELECT COUNT(DISTINCT balance) AS n,MIN(balance) AS b FROM calificaciones"+where+" GROUP BY id,period").all(...args);
+  const financial={positive:0,zero:0,negative:0,unknown:0,conflict:0,total:0};for(const r of money){if(r.n===0)financial.unknown++;else if(r.n>1)financial.conflict++;else if(r.b>0){financial.positive++;financial.total+=r.b}else if(r.b===0)financial.zero++;else financial.negative++}
+  const groups=k=>stmt("SELECT COALESCE(NULLIF("+k+",''),'Sin información') AS label,COUNT(DISTINCT id) AS count FROM registros"+where+" GROUP BY COALESCE(NULLIF("+k+",''),'Sin información') ORDER BY count DESC,label").all(...args);
+  return {...counts,states,financial,careers:groups("career"),periods:groups("period")};
+ }
  function detail(id){if(typeof id!=="string"||!/^\d{10}$/.test(id))throw Error("Identificación inválida.");return stmt("SELECT payload FROM registros WHERE id=? ORDER BY type,key").all(id).map(r=>parse(r.payload))}
  function info(){return {...meta(),file,engine:"SQLite",fts:hasFts,students:stmt("SELECT COUNT(*) AS n FROM estudiantes").get().n,records:stmt("SELECT COUNT(*) AS n FROM registros").get().n,indexes:stmt("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='index' AND name LIKE 'idx_%'").get().n}}
  function integrity(){return {integrity:stmt("PRAGMA integrity_check").all().map(x=>Object.values(x)[0]),foreignKeys:stmt("PRAGMA foreign_key_check").all().length}}
- return {snapshot,migrate,commit,query,detail,info,integrity,close:()=>db.close()};
+ return {snapshot,migrate,commit,query,statistics,detail,info,integrity,close:()=>db.close()};
 }
 module.exports={openStore};
