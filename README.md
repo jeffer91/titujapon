@@ -1,7 +1,7 @@
-# TituJapón — 0.4
+# TituJapón — 0.5
 
 ## Modo escritorio (Windows, macOS, Linux)
-Requisitos: Git y Node.js 22 o superior, con npm. Desde la terminal:
+Requisitos: Git y Node.js 22.13 o superior, con npm. Desde la terminal:
 ```sh
 git clone https://github.com/jeffer91/titujapon.git
 cd titujapon
@@ -10,7 +10,7 @@ npm start
 ```
 Abrir la carpeta en VS Code con `code .`. Para actualizar: `git pull origin main`, `npm install`, `npm start`. Para comprobación sintáctica: `npm run check`.
 
-Electron 45.7.0 usa una ventana de escritorio aislada y un servidor HTTP interno en 127.0.0.1:43187. Se instala SheetJS localmente; las matrices, consulta, edición y exportación funcionan sin internet una vez instaladas las dependencias. Firebase requiere internet. La base IndexedDB persiste en el perfil de Electron y es independiente de la del navegador; para migrar usa respaldo JSON y combinar. No cambiar el puerto ni la partición si se quiere conservar el mismo origen local. No se ha generado instalador .exe ni se ha ejecutado Electron de extremo a extremo. npm install generará package-lock.json; se recomienda versionarlo después de comprobarlo. No guardar datos personales ni respaldos dentro del repositorio.
+Electron 45.7.0 usa una ventana de escritorio aislada y un servidor HTTP interno en 127.0.0.1:43187. Se instala SheetJS localmente; las matrices, consulta, edición y exportación funcionan sin internet una vez instaladas las dependencias. Firebase requiere internet. La base de escritorio es SQLite, en titujapon.sqlite dentro de app.getPath('userData') (normalmente %APPDATA%/TituJapón o titujapon en Windows; la pantalla muestra la ruta exacta). Al abrir por primera vez, migra automáticamente la IndexedDB del mismo perfil Electron y no la elimina. La versión web conserva su propia IndexedDB; para mover datos entre web y escritorio, usa respaldo JSON y combinar. No cambiar el puerto ni la partición antes de la migración. No se ha generado instalador .exe ni se ha ejecutado Electron de extremo a extremo. npm install generará package-lock.json; se recomienda versionarlo después de comprobarlo. No guardar datos personales ni respaldos dentro del repositorio.
 
 ## Modo web
 Se conserva GitHub Pages; los archivos de la aplicación web no necesitan Electron. En web SheetJS se carga desde CDN.
@@ -19,7 +19,7 @@ Aplicación preliminar de gestión académica para titulación. Código en main,
 
 ## Pantallas
 - Carga: varios archivos XLSX/XLS, arrastrar y soltar, portapapeles tabulado, vista previa, informe JSON de incidencias, confirmación de guardado e historial.
-- Base de datos: IndexedDB, estudiantes agrupados por identificación, matrículas, notas, financiero sin sumar saldos repetidos, filtros, paginación, ficha, edición de campos no identificadores con historial y exportación XLSX.
+- Base de datos: SQLite en Electron / IndexedDB en web, estudiantes agrupados por identificación, matrículas, notas, financiero sin sumar saldos repetidos, filtros, paginación, ficha, edición de campos no identificadores con historial y exportación XLSX.
 - Sincronización: respaldo JSON local, combinación con validación, prueba Firestore ficticia y respaldo remoto cifrado por espacio y frase (sin cuenta ni login). No es sincronización automática por registro.
 
 ## Formatos
@@ -33,3 +33,14 @@ Reglas públicas permiten a terceros leer metadatos, borrar o reemplazar respald
 
 ## Pruebas
 Pruebas sintéticas del núcleo: formato matriculados, duplicados, identificación incompleta, cero inicial, nivel, nota decimal, saldo vacío, período, reimportación y conflicto; las tres secuencias JavaScript se comprobaron sintácticamente. Pendiente prueba end-to-end en navegador con IndexedDB, SheetJS, matrices completas y conexión Firebase. No se han subido archivos de estudiantes ni se han cambiado reglas remotas.
+
+## Motor SQLite de escritorio (0.5)
+- Usa node:sqlite del proceso principal de Electron, sin módulo nativo de terceros. El renderer solo tiene IPC de operaciones permitidas; no tiene SQL arbitrario ni acceso Node.
+- Tablas físicas: estudiantes, matriculas, calificaciones, carreras, periodos, sedes, modalidades, jornadas, asignaturas, docentes, importaciones, incidencias, metadata. Vistas registros y financiero. La identidad es una clave de texto única; las claves académicas compuestas actuales se conservan. Nombres/contactos, originales y revisiones permanecen en el registro JSON compatible para no perder variantes. No se inventan intentos de evaluación ni IDs académicos no disponibles. No hay tablas independientes de contactos, auditoría o cola de sincronización.
+- 20 índices B-tree explícitos: identidad, nombre normalizado, carrera, periodo, carrera+periodo, identidad+periodo, sede, estado, asignatura y saldo, en cada tabla académica. Dos índices FTS5 trigram opcionales para nombres de tres caracteres o más (fallback a búsqueda directa si el motor carece de FTS5). Búsqueda numérica por prefijo de identificación. Claves foráneas activadas, modo WAL, synchronous FULL, transacciones y sentencias preparadas.
+- Las consultas, fichas y paginación de escritorio usan SQL. El importador y respaldo mantienen una copia de trabajo en memoria; los guardados envían únicamente registros nuevos/cambiados y no borran registros existentes. El historial se conserva por orden; el saldo financiero se agrupa sin sumar duplicados y se señalan discrepancias.
+- Migración transaccional e idempotente de IndexedDB; si falla, no se marca como migrada ni se elimina la fuente. Respaldo JSON compatible con la versión previa. El botón de integridad ejecuta PRAGMA integrity_check y foreign_key_check.
+- No copiar el archivo SQLite abierto sin el WAL; usa el respaldo JSON o cierra completamente la aplicación antes de copiar la base. El archivo local no está cifrado, protege la cuenta de Windows y el disco. El respaldo Firebase sigue cifrado y manual; no se modificaron reglas ni se implementó sincronización incremental remota.
+
+## Pruebas reproducibles
+`npm run check` comprueba sintaxis; `npm test` crea una base temporal ficticia, verifica migración, rollback, búsqueda, paginación, integridad y persistencia; `npm run bench` añade una prueba sintética de 100.000 registros. Los datos de prueba se eliminan al terminar y no se conectan a Firebase. Pendiente ejecutar el conjunto completo y la migración de Electron en Windows con el perfil real. Se verificó localmente un esquema SQL representativo con FTS5, actualización de índices, consulta agrupada, plan de índice compuesto e integridad.
