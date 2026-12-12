@@ -9,7 +9,7 @@ function openStore(file){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;");
  const version=db.prepare("PRAGMA user_version").get().user_version;
- if(version>2){db.close();throw Error("La base fue creada con una versión más reciente.");}
+ if(version>3){db.close();throw Error("La base fue creada con una versión más reciente.");}
  if(version===0){
   db.exec("BEGIN IMMEDIATE");
   try{
@@ -35,23 +35,33 @@ function openStore(file){
    db.exec("PRAGMA user_version=2; COMMIT");
   }catch(e){db.exec("ROLLBACK");if(!/no such module|no such tokenizer|unknown tokenizer/i.test(e.message)){db.close();throw e;}}
  }
+
+ if(version<3){
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   db.exec("CREATE TABLE IF NOT EXISTS cursos(nombre TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS categorias_cursos(nombre TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS inscripciones_cursos (key TEXT PRIMARY KEY,id TEXT NOT NULL REFERENCES estudiantes(id),name TEXT NOT NULL,name_norm TEXT NOT NULL,career TEXT NOT NULL REFERENCES carreras(nombre),period TEXT REFERENCES periodos(nombre),site TEXT REFERENCES sedes(nombre),modality TEXT REFERENCES modalidades(nombre),shift TEXT REFERENCES jornadas(nombre),level TEXT NOT NULL,subject TEXT REFERENCES asignaturas(nombre),teacher TEXT REFERENCES docentes(nombre),status TEXT,grade REAL CHECK(grade IS NULL OR grade BETWEEN 0 AND 10),attendance REAL,balance REAL,payload TEXT NOT NULL CHECK(json_valid(payload)),course TEXT NOT NULL REFERENCES cursos(nombre),category TEXT NOT NULL REFERENCES categorias_cursos(nombre),parallel TEXT NOT NULL,start_date TEXT NOT NULL,end_date TEXT NOT NULL,period_hint TEXT,withdrawn TEXT,registration TEXT)");
+   for(const [suffix,cols] of [["id","id"],["name","name_norm"],["career_period","career,period,id"],["period","period,id"],["student_period","id,period"],["site","site,id"],["status","status,id"],["course","course,id"],["category","category,id"],["dates","start_date,end_date"],["parallel","course,parallel"],["registration","registration"],["hint","period_hint"]])db.exec("CREATE INDEX IF NOT EXISTS idx_cursos_"+suffix+" ON inscripciones_cursos("+cols+")");
+   db.exec("DROP VIEW registros; CREATE VIEW registros AS SELECT 'matricula' AS type,* FROM matriculas UNION ALL SELECT 'nota' AS type,* FROM calificaciones UNION ALL SELECT 'curso' AS type,key,id,name,name_norm,career,period,site,modality,shift,level,subject,teacher,status,grade,attendance,balance,payload FROM inscripciones_cursos; PRAGMA user_version=3; COMMIT");
+  }catch(e){db.exec("ROLLBACK");db.close();throw e}
+ }
  const hasFts=db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('matriculas_fts','calificaciones_fts')").get().n===2;
  const statements=new Map(), stmt=sql=>{if(!statements.has(sql))statements.set(sql,db.prepare(sql));return statements.get(sql)};
  const meta=()=>stmt("SELECT rev,migrated FROM metadata WHERE id=1").get();
  function transaction(fn){db.exec("BEGIN IMMEDIATE");try{const x=fn();db.exec("COMMIT");return x}catch(e){db.exec("ROLLBACK");throw e}}
  function validate(r){
-  if(!r||!["nota","matricula"].includes(r.type)||typeof r.id!=="string"||!/^\d{10}$/.test(r.id)||typeof r.name!=="string"||!r.name.trim()||typeof r.career!=="string"||!r.career.trim()||typeof r.level!=="string"||!Array.isArray(r.origins))throw Error("Registro académico inválido.");
-  const expected=r.type==="matricula"?json([r.type,r.id,normalize(r.career),r.level,normalize(r.site),normalize(r.modality),normalize(r.shift),r.period]):json([r.type,r.id,normalize(r.career),r.level,normalize(r.modality),normalize(r.shift),r.period,normalize(r.subject)]);
-  if(r.key!==expected)throw Error("Clave académica incoherente.");
+  if(!r||!["nota","matricula","curso"].includes(r.type)||typeof r.id!=="string"||!/^\d{10}$/.test(r.id)||typeof r.name!=="string"||!r.name.trim()||typeof r.career!=="string"||!r.career.trim()||typeof r.level!=="string"||!Array.isArray(r.origins))throw Error("Registro académico inválido.");
+  const expected=r.type==="curso"?json([r.type,r.id,normalize(r.course),normalize(r.parallel),r.startDate,r.endDate]):r.type==="matricula"?json([r.type,r.id,normalize(r.career),r.level,normalize(r.site),normalize(r.modality),normalize(r.shift),r.period]):json([r.type,r.id,normalize(r.career),r.level,normalize(r.modality),normalize(r.shift),r.period,normalize(r.subject)]);
+  if(r.key!==expected)throw Error("Clave académica incoherente.");if(r.type==="curso"&&(!r.course||!r.category||!r.parallel||!/^\d{4}-\d{2}-\d{2}$/.test(r.startDate)||!/^\d{4}-\d{2}-\d{2}$/.test(r.endDate)||r.startDate>r.endDate))throw Error("Curso, paralelo o fechas inválidos.");
   for(const [field,min,max] of [["grade",0,10],["attendance",0,100],["balance",-1000000,1000000],["failedAssigned",0,10000],["failedRecord",0,10000]]){const v=r[field];if(v!=null&&(typeof v!=="number"||!Number.isFinite(v)||v<min||v>max||(field.startsWith("failed")&&!Number.isInteger(v))))throw Error("Valor inválido: "+field);}
  }
  function put(r){
   validate(r);
   stmt("INSERT OR IGNORE INTO estudiantes(id) VALUES(?)").run(r.id);
   for(const [k,t] of Object.entries(catalogs)){if(r[k])stmt("INSERT OR IGNORE INTO "+t+"(nombre) VALUES(?)").run(r[k]);}
-  const t=r.type==="nota"?"calificaciones":"matriculas";
+  const t=r.type==="curso"?"inscripciones_cursos":r.type==="nota"?"calificaciones":"matriculas";
   const fields=["key","id","name","name_norm","career","period","site","modality","shift","level","subject","teacher","status","grade","attendance","balance","payload"];
   const values=[r.key,r.id,r.name,normalize(r.name),r.career,r.period||null,r.site||null,r.modality||null,r.shift||null,r.level,r.subject||null,r.teacher||null,r.status||null,r.grade??null,r.attendance??null,r.balance??null,json(r)];
+  if(r.type==="curso"){stmt("INSERT OR IGNORE INTO cursos(nombre) VALUES(?)").run(r.course);stmt("INSERT OR IGNORE INTO categorias_cursos(nombre) VALUES(?)").run(r.category);fields.push("course","category","parallel","start_date","end_date","period_hint","withdrawn","registration");values.push(r.course,r.category,r.parallel,r.startDate,r.endDate,r.periodHint||null,r.withdrawn||null,r.registration||null)}
   stmt("INSERT INTO "+t+"("+fields.join(",")+") VALUES("+fields.map(()=>"?").join(",")+") ON CONFLICT(key) DO UPDATE SET "+fields.slice(1).map(f=>f+"=excluded."+f).join(",")+" WHERE "+t+".payload<>excluded.payload").run(...values);
  }
  function log(t,items){if(!Array.isArray(items))throw Error("Historial inválido.");if(t==="importaciones"){const addPeriod=stmt("INSERT OR IGNORE INTO periodos(nombre) VALUES(?)");for(const h of items){for(const p of [h.period,...(Array.isArray(h.files)?h.files.map(f=>f.period):[])])if(typeof p==="string"&&p.trim()&&p.length<=500)addPeriod.run(p)}}const existing=stmt("SELECT payload FROM "+t+" ORDER BY seq").all();let prefix=0;while(prefix<existing.length&&prefix<items.length&&existing[prefix].payload===json(items[prefix]))prefix++;if(prefix<existing.length)stmt("DELETE FROM "+t+" WHERE seq>?").run(prefix);const add=stmt("INSERT INTO "+t+"(seq,payload) VALUES(?,?)");for(let i=prefix;i<items.length;i++)add.run(i+1,json(items[i]));}
@@ -60,13 +70,13 @@ function openStore(file){
  function commit(change){return transaction(()=>{const m=meta();if(!m.migrated||!change||change.expectedRev!==m.rev)throw Error("La base cambió. Recarga antes de guardar.");if(!Array.isArray(change.records))throw Error("Cambios inválidos.");const keys=new Set();for(const r of change.records){if(keys.has(r.key))throw Error("Clave repetida en los cambios.");keys.add(r.key);put(r);}log("importaciones",change.history);log("incidencias",change.issues);stmt("UPDATE metadata SET rev=rev+1 WHERE id=1").run();return {rev:m.rev+1,changed:keys.size}})}
  function query(options={}){
   const {view="students",career="",period="",search="",offset=0,limit=50}=options;
-  if(!["students","matricula","nota","financial"].includes(view)||!Number.isSafeInteger(offset)||offset<0||!(limit===null||(Number.isSafeInteger(limit)&&limit>0&&limit<=500)))throw Error("Consulta inválida.");
-  const source=view==="matricula"?"matriculas":view==="nota"||view==="financial"?"calificaciones":"registros";
+  if(!["students","matricula","nota","financial","curso"].includes(view)||!Number.isSafeInteger(offset)||offset<0||!(limit===null||(Number.isSafeInteger(limit)&&limit>0&&limit<=500)))throw Error("Consulta inválida.");
+  const source=view==="curso"?"inscripciones_cursos":view==="matricula"?"matriculas":view==="nota"||view==="financial"?"calificaciones":"registros";
   const clauses=[],args=[];
   if(career){clauses.push("career=?");args.push(String(career))}
   if(period==="__SIN_DATO__"){clauses.push("(period IS NULL OR period=\x27\x27)")}else if(period){clauses.push("period=?");args.push(String(period))}
   const q=normalize(search);
-  if(q){if(/^\d+$/.test(q)){clauses.push("id>=? AND id<?");args.push(q,q+"\uffff")}else if(hasFts&&[...q].length>=3){const phrase='"'+q.replace(/"/g,'""')+'"';const active=source==="registros"?tables:[source];clauses.push("key IN ("+active.map(t=>"SELECT a.key FROM "+t+" a JOIN "+t+"_fts ON a.rowid="+t+"_fts.rowid WHERE "+t+"_fts MATCH ?").join(" UNION ALL ")+")");args.push(...active.map(()=>phrase));clauses.push("instr(name_norm,?)>0");args.push(q)}else{clauses.push("instr(name_norm,?)>0");args.push(q)}}
+  if(q){if(/^\d+$/.test(q)){clauses.push("id>=? AND id<?");args.push(q,q+"\uffff")}else if(hasFts&&source!=="registros"&&source!=="inscripciones_cursos"&&[...q].length>=3){const phrase='"'+q.replace(/"/g,'""')+'"';const active=source==="registros"?tables:[source];clauses.push("key IN ("+active.map(t=>"SELECT a.key FROM "+t+" a JOIN "+t+"_fts ON a.rowid="+t+"_fts.rowid WHERE "+t+"_fts MATCH ?").join(" UNION ALL ")+")");args.push(...active.map(()=>phrase));clauses.push("instr(name_norm,?)>0");args.push(q)}else{clauses.push("instr(name_norm,?)>0");args.push(q)}}
   const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
   const grouped=view==="students"||view==="financial";
   const group=view==="students"?"id":"id,period";
@@ -81,13 +91,15 @@ function openStore(file){
   const clauses=[],args=[];
   for(const k of ["period","career","site","modality","shift","level"]){const v=filters[k];if(v===undefined||v==="")continue;if(typeof v!=="string"||v.length>500)throw Error("Filtro inválido.");if(v==="__SIN_DATO__")clauses.push("("+k+" IS NULL OR "+k+"='')");else{clauses.push(k+"=?");args.push(v)}}
   const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
-  const counts=stmt("SELECT COUNT(DISTINCT id) AS students,COUNT(CASE WHEN type='matricula' THEN 1 END) AS matriculas,COUNT(CASE WHEN type='nota' THEN 1 END) AS grades,AVG(CASE WHEN type='nota' THEN grade END) AS average FROM registros"+where).get(...args);
+  const counts=stmt("SELECT COUNT(DISTINCT id) AS students,COUNT(CASE WHEN type='matricula' THEN 1 END) AS matriculas,COUNT(CASE WHEN type='nota' THEN 1 END) AS grades,COUNT(CASE WHEN type='curso' THEN 1 END) AS courses,AVG(CASE WHEN type='nota' THEN grade END) AS average FROM registros"+where).get(...args);
   const states={APROBADO:0,REPROBADO:0,"EN CURSO":0,SUPLETORIO:0,OTROS:0};
   for(const r of stmt("SELECT status,COUNT(*) AS n FROM calificaciones"+where+" GROUP BY status").all(...args))states[Object.hasOwn(states,r.status)?r.status:"OTROS"]+=r.n;
   const money=stmt("SELECT COUNT(DISTINCT balance) AS n,MIN(balance) AS b FROM calificaciones"+where+" GROUP BY id,period").all(...args);
   const financial={positive:0,zero:0,negative:0,unknown:0,conflict:0,total:0};for(const r of money){if(r.n===0)financial.unknown++;else if(r.n>1)financial.conflict++;else if(r.b>0){financial.positive++;financial.total+=r.b}else if(r.b===0)financial.zero++;else financial.negative++}
   const groups=k=>stmt("SELECT COALESCE(NULLIF("+k+",''),'Sin información') AS label,COUNT(DISTINCT id) AS count FROM registros"+where+" GROUP BY COALESCE(NULLIF("+k+",''),'Sin información') ORDER BY count DESC,label").all(...args);
-  return {...counts,states,financial,careers:groups("career"),periods:groups("period")};
+  const courseStates={APROBADO:0,REPROBADO:0,"EN CURSO":0,OTROS:0};for(const r of stmt("SELECT status,COUNT(*) AS n FROM inscripciones_cursos"+where+" GROUP BY status").all(...args))courseStates[Object.hasOwn(courseStates,r.status)?r.status:"OTROS"]+=r.n;
+  const categories=stmt("SELECT category AS label,COUNT(*) AS count FROM inscripciones_cursos"+where+" GROUP BY category ORDER BY count DESC,label").all(...args);
+  return {...counts,states,courseStates,categories,financial,careers:groups("career"),periods:groups("period")};
  }
  function detail(id){if(typeof id!=="string"||!/^\d{10}$/.test(id))throw Error("Identificación inválida.");return stmt("SELECT payload FROM registros WHERE id=? ORDER BY type,key").all(id).map(r=>parse(r.payload))}
  function info(){return {...meta(),file,engine:"SQLite",fts:hasFts,students:stmt("SELECT COUNT(*) AS n FROM estudiantes").get().n,records:stmt("SELECT COUNT(*) AS n FROM registros").get().n,indexes:stmt("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='index' AND name LIKE 'idx_%'").get().n}}
