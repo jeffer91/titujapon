@@ -9,7 +9,7 @@ function openStore(file){
  const db=new DatabaseSync(file);
  db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;");
  const version=db.prepare("PRAGMA user_version").get().user_version;
- if(version>1){db.close();throw Error("La base fue creada con una versión más reciente.");}
+ if(version>2){db.close();throw Error("La base fue creada con una versión más reciente.");}
  if(version===0){
   db.exec("BEGIN IMMEDIATE");
   try{
@@ -22,6 +22,20 @@ function openStore(file){
    db.exec("CREATE TABLE IF NOT EXISTS importaciones (seq INTEGER PRIMARY KEY, payload TEXT NOT NULL CHECK(json_valid(payload))); CREATE TABLE IF NOT EXISTS incidencias (seq INTEGER PRIMARY KEY, payload TEXT NOT NULL CHECK(json_valid(payload))); CREATE VIEW IF NOT EXISTS registros AS SELECT 'matricula' AS type,* FROM matriculas UNION ALL SELECT 'nota' AS type,* FROM calificaciones; CREATE VIEW IF NOT EXISTS financiero AS SELECT id,period, CASE WHEN COUNT(DISTINCT balance)=1 THEN MIN(balance) END AS saldo,COUNT(DISTINCT balance) AS saldos_distintos FROM calificaciones GROUP BY id,period; PRAGMA user_version=1; COMMIT;");
   }catch(e){db.exec("ROLLBACK");db.close();throw e;}
  }
+ if(version<2){
+  // Trigram index for substring searches; older SQLite builds retain the safe scan fallback.
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   for(const t of tables){
+    const f=t+"_fts";
+    db.exec("CREATE VIRTUAL TABLE "+f+" USING fts5(name_norm,content='"+t+"',content_rowid='rowid',tokenize='trigram')");
+    db.exec("INSERT INTO "+f+"("+f+") VALUES('rebuild')");
+    db.exec("CREATE TRIGGER "+t+"_fts_ai AFTER INSERT ON "+t+" BEGIN INSERT INTO "+f+"(rowid,name_norm) VALUES(new.rowid,new.name_norm); END; CREATE TRIGGER "+t+"_fts_ad AFTER DELETE ON "+t+" BEGIN INSERT INTO "+f+"("+f+",rowid,name_norm) VALUES('delete',old.rowid,old.name_norm); END; CREATE TRIGGER "+t+"_fts_au AFTER UPDATE OF name_norm ON "+t+" WHEN old.name_norm<>new.name_norm BEGIN INSERT INTO "+f+"("+f+",rowid,name_norm) VALUES('delete',old.rowid,old.name_norm); INSERT INTO "+f+"(rowid,name_norm) VALUES(new.rowid,new.name_norm); END;");
+   }
+   db.exec("PRAGMA user_version=2; COMMIT");
+  }catch(e){db.exec("ROLLBACK");if(!/no such module|no such tokenizer|unknown tokenizer/i.test(e.message)){db.close();throw e;}}
+ }
+ const hasFts=db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('matriculas_fts','calificaciones_fts')").get().n===2;
  const statements=new Map(), stmt=sql=>{if(!statements.has(sql))statements.set(sql,db.prepare(sql));return statements.get(sql)};
  const meta=()=>stmt("SELECT rev,migrated FROM metadata WHERE id=1").get();
  function transaction(fn){db.exec("BEGIN IMMEDIATE");try{const x=fn();db.exec("COMMIT");return x}catch(e){db.exec("ROLLBACK");throw e}}
@@ -52,18 +66,18 @@ function openStore(file){
   if(career){clauses.push("career=?");args.push(String(career))}
   if(period){clauses.push("period=?");args.push(String(period))}
   const q=normalize(search);
-  if(q){if(/^\d+$/.test(q)){clauses.push("id>=? AND id<?");args.push(q,q+"\uffff")}else{clauses.push("instr(name_norm,?)>0");args.push(q)}}
+  if(q){if(/^\d+$/.test(q)){clauses.push("id>=? AND id<?");args.push(q,q+"\uffff")}else if(hasFts&&[...q].length>=3){const phrase='"'+q.replace(/"/g,'""')+'"';const active=source==="registros"?tables:[source];clauses.push("key IN ("+active.map(t=>"SELECT a.key FROM "+t+" a JOIN "+t+"_fts ON a.rowid="+t+"_fts.rowid WHERE "+t+"_fts MATCH ?").join(" UNION ALL ")+")");args.push(...active.map(()=>phrase));clauses.push("instr(name_norm,?)>0");args.push(q)}else{clauses.push("instr(name_norm,?)>0");args.push(q)}}
   const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
   const grouped=view==="students"||view==="financial";
   const group=view==="students"?"id":"id,period";
   const base=grouped?"SELECT id,json_group_array(DISTINCT name) AS names,json_group_array(DISTINCT career) AS careers,json_group_array(DISTINCT period) AS periods,json_group_array(DISTINCT balance) AS balances FROM "+source+where+" GROUP BY "+group:"SELECT id,key,payload FROM "+source+where;
-  const total=stmt("SELECT COUNT(*) AS n FROM ("+base+")").get(...args).n;
+  const countSql=grouped?"SELECT COUNT(*) AS n FROM (SELECT "+group+" FROM "+source+where+" GROUP BY "+group+")":"SELECT COUNT(*) AS n FROM "+source+where; const total=stmt(countSql).get(...args).n;
   const sql=base+" ORDER BY "+(grouped?group:"id,key")+(limit===null?"":" LIMIT ? OFFSET ?");
   const rows=stmt(sql).all(...args,...(limit===null?[]:[limit,offset])).map(r=>{if(!grouped)return parse(r.payload);const balances=parse(r.balances).filter(x=>x!==null);return {id:r.id,name:parse(r.names).join(" / "),career:parse(r.careers).join(" / "),period:parse(r.periods).filter(Boolean).join(" / "),balance:balances.length===1?balances[0]:balances.length>1?"CONFLICTO: "+balances.join(" / "):null}});
   return {rows,total};
  }
  function detail(id){if(typeof id!=="string"||!/^\d{10}$/.test(id))throw Error("Identificación inválida.");return stmt("SELECT payload FROM registros WHERE id=? ORDER BY type,key").all(id).map(r=>parse(r.payload))}
- function info(){return {...meta(),file,engine:"SQLite",students:stmt("SELECT COUNT(*) AS n FROM estudiantes").get().n,records:stmt("SELECT COUNT(*) AS n FROM registros").get().n,indexes:stmt("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='index' AND name LIKE 'idx_%'").get().n}}
+ function info(){return {...meta(),file,engine:"SQLite",fts:hasFts,students:stmt("SELECT COUNT(*) AS n FROM estudiantes").get().n,records:stmt("SELECT COUNT(*) AS n FROM registros").get().n,indexes:stmt("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='index' AND name LIKE 'idx_%'").get().n}}
  function integrity(){return {integrity:stmt("PRAGMA integrity_check").all().map(x=>Object.values(x)[0]),foreignKeys:stmt("PRAGMA foreign_key_check").all().length}}
  return {snapshot,migrate,commit,query,detail,info,integrity,close:()=>db.close()};
 }
