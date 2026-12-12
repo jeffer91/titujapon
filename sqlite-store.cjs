@@ -1,12 +1,14 @@
 "use strict";
 const {DatabaseSync}=require("node:sqlite");
 const normalize=v=>String(v??"").normalize("NFC").trim().replace(/\s+/g," ").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+function canonicalPeriod(v){let s=normalize(v).replace(/^PERIODO(?:\s*[:–-]\s*|\s+)/,"").replace(/[–—]/g,"-").replace(/\s*-\s*/g," - ").trim();const months="ENERO|FEBRERO|MARZO|ABRIL|MAYO|JUNIO|JULIO|AGOSTO|SEPTIEMBRE|SETIEMBRE|OCTUBRE|NOVIEMBRE|DICIEMBRE";return s.replace(new RegExp("\\b("+months+")\\s+(20\\d{2})\\s+(?:A|HASTA|AL)\\s+("+months+")\\s+(20\\d{2})\\b","g"),"$1 $2 - $3 $4").replace(/\bSETIEMBRE\b/g,"SEPTIEMBRE")}
 const tables=["matriculas","calificaciones"];
 const catalogs={career:"carreras",period:"periodos",site:"sedes",modality:"modalidades",shift:"jornadas",subject:"asignaturas",teacher:"docentes"};
 const json=JSON.stringify;
 const parse=s=>JSON.parse(s);
 function openStore(file){
  const db=new DatabaseSync(file);
+ db.function("canonical_period",{deterministic:true},canonicalPeriod);
  db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;");
  const version=db.prepare("PRAGMA user_version").get().user_version;
  if(version>5){db.close();throw Error("La base fue creada con una versión más reciente.");}
@@ -95,19 +97,24 @@ function openStore(file){
  function snapshot(){const m=meta();return {version:1,rev:m.rev,records:stmt("SELECT payload FROM registros ORDER BY type,key").all().map(r=>parse(r.payload)),history:stmt("SELECT payload FROM importaciones ORDER BY seq").all().map(r=>parse(r.payload)),issues:stmt("SELECT payload FROM incidencias ORDER BY seq").all().map(r=>parse(r.payload))}}
  function migrate(legacy){const result=transaction(()=>{const m=meta();if(m.migrated)return {rev:m.rev,migrated:false};if(m.rev!==0||stmt("SELECT COUNT(*) AS n FROM registros").get().n!==0)throw Error("SQLite no está vacía; no se puede migrar automáticamente.");if(!legacy||legacy.version!==1||!Array.isArray(legacy.records)||!Number.isSafeInteger(legacy.rev)||legacy.rev<0)throw Error("Respaldo local anterior inválido.");const keys=new Set();for(const r of legacy.records){if(keys.has(r.key))throw Error("Duplicado en la base anterior.");keys.add(r.key);put(r);}log("importaciones",legacy.history);log("incidencias",legacy.issues);const rev=Math.max(1,legacy.rev);stmt("UPDATE metadata SET rev=?,migrated=1 WHERE id=1").run(rev);return {rev,migrated:true,count:keys.size}});if(result.migrated){afterWrite();optimize()}return result}
  function commit(change){const result=transaction(()=>{const m=meta();if(!m.migrated||!change||change.expectedRev!==m.rev)throw Error("La base cambió. Recarga antes de guardar.");if(!Array.isArray(change.records))throw Error("Cambios inválidos.");const keys=new Set();for(const r of change.records){if(keys.has(r.key))throw Error("Clave repetida en los cambios.");keys.add(r.key);put(r);}log("importaciones",change.history);log("incidencias",change.issues);stmt("UPDATE metadata SET rev=rev+1 WHERE id=1").run();return {rev:m.rev+1,changed:keys.size}});afterWrite();if(result.changed>=1000){optimize();commitsSinceOptimize=0}return result}
+ function periodFilter(value,clauses,args){
+  if(value==="__SIN_DATO__"){clauses.push("(period IS NULL OR period='')");return}
+  const canonical=canonicalPeriod(value);const aliases=stmt("SELECT nombre FROM periodos WHERE canonical_period(nombre)=?").all(canonical).map(x=>x.nombre);
+  if(!aliases.length)aliases.push(String(value));clauses.push("period IN ("+aliases.map(()=>"?").join(",")+")");args.push(...aliases);
+ }
  function query(options={}){
   const {view="students",career="",period="",search="",offset=0,limit=50}=options;
   if(!["students","matricula","nota","financial","curso"].includes(view)||!Number.isSafeInteger(offset)||offset<0||!(limit===null||(Number.isSafeInteger(limit)&&limit>0&&limit<=500)))throw Error("Consulta inválida.");
   const source=view==="curso"?"inscripciones_cursos":view==="matricula"?"matriculas":view==="nota"||view==="financial"?"calificaciones":"registros";
   const clauses=[],args=[];
   if(career){clauses.push("career=?");args.push(String(career))}
-  if(period==="__SIN_DATO__"){clauses.push("(period IS NULL OR period=\x27\x27)")}else if(period){clauses.push("period=?");args.push(String(period))}
+  if(period)periodFilter(period,clauses,args)
   const q=normalize(search);
   if(q){if(/^\d+$/.test(q)){clauses.push("id>=? AND id<?");args.push(q,q+"\uffff")}else if(hasFts&&[...q].length>=3){const phrase='"'+q.replace(/"/g,'""')+'"';const active=source==="registros"?[...tables,"inscripciones_cursos"]:[source];clauses.push("key IN ("+active.map(t=>"SELECT a.key FROM "+t+" a JOIN "+t+"_fts ON a.rowid="+t+"_fts.rowid WHERE "+t+"_fts MATCH ?").join(" UNION ALL ")+")");args.push(...active.map(()=>phrase));clauses.push("instr(name_norm,?)>0");args.push(q)}else{clauses.push("instr(name_norm,?)>0");args.push(q)}}
   const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
   const grouped=view==="students"||view==="financial";
-  const group=view==="students"?"id":"id,period";
-  const base=grouped?"SELECT id,json_group_array(DISTINCT name) AS names,json_group_array(DISTINCT career) AS careers,json_group_array(DISTINCT period) AS periods,json_group_array(DISTINCT balance) AS balances FROM "+source+where+" GROUP BY "+group:"SELECT id,key,payload FROM "+source+where;
+  const group=view==="students"?"id":"id,canonical_period(period)";
+  const base=grouped?"SELECT id,json_group_array(DISTINCT name) AS names,json_group_array(DISTINCT career) AS careers,json_group_array(DISTINCT canonical_period(period)) AS periods,json_group_array(DISTINCT balance) AS balances FROM "+source+where+" GROUP BY "+group:"SELECT id,key,payload FROM "+source+where;
   const countSql=grouped?"SELECT COUNT(*) AS n FROM (SELECT "+group+" FROM "+source+where+" GROUP BY "+group+")":"SELECT COUNT(*) AS n FROM "+source+where; const total=stmt(countSql).get(...args).n;
   const sql=base+" ORDER BY "+(grouped?group:"id,key")+(limit===null?"":" LIMIT ? OFFSET ?");
   const rows=stmt(sql).all(...args,...(limit===null?[]:[limit,offset])).map(r=>{if(!grouped)return parse(r.payload);const balances=parse(r.balances).filter(x=>x!==null);return {id:r.id,name:parse(r.names).join(" / "),career:parse(r.careers).join(" / "),period:parse(r.periods).filter(Boolean).join(" / "),balance:balances.length===1?balances[0]:balances.length>1?"CONFLICTO: "+balances.join(" / "):null}});
@@ -116,14 +123,14 @@ function openStore(file){
 
  function computeStatistics(filters={}){
   const clauses=[],args=[];
-  for(const k of ["period","career","site","modality","shift","level"]){const v=filters[k];if(v===undefined||v==="")continue;if(typeof v!=="string"||v.length>500)throw Error("Filtro inválido.");if(v==="__SIN_DATO__")clauses.push("("+k+" IS NULL OR "+k+"='')");else{clauses.push(k+"=?");args.push(v)}}
+  for(const k of ["period","career","site","modality","shift","level"]){const v=filters[k];if(v===undefined||v==="")continue;if(typeof v!=="string"||v.length>500)throw Error("Filtro inválido.");if(k==="period")periodFilter(v,clauses,args);else if(v==="__SIN_DATO__")clauses.push("("+k+" IS NULL OR "+k+"='')");else{clauses.push(k+"=?");args.push(v)}}
   const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
   const counts=stmt("SELECT COUNT(DISTINCT id) AS students,COUNT(CASE WHEN type='matricula' THEN 1 END) AS matriculas,COUNT(CASE WHEN type='nota' THEN 1 END) AS grades,COUNT(CASE WHEN type='curso' THEN 1 END) AS courses,AVG(CASE WHEN type='nota' THEN grade END) AS average FROM registros"+where).get(...args);
   const states={APROBADO:0,REPROBADO:0,"EN CURSO":0,SUPLETORIO:0,OTROS:0};
   for(const r of stmt("SELECT status,COUNT(*) AS n FROM calificaciones"+where+" GROUP BY status").all(...args))states[Object.hasOwn(states,r.status)?r.status:"OTROS"]+=r.n;
-  const money=stmt("SELECT COUNT(DISTINCT balance) AS n,MIN(balance) AS b FROM calificaciones"+where+" GROUP BY id,period").all(...args);
+  const money=stmt("SELECT COUNT(DISTINCT balance) AS n,MIN(balance) AS b FROM calificaciones"+where+" GROUP BY id,canonical_period(period)").all(...args);
   const financial={positive:0,zero:0,negative:0,unknown:0,conflict:0,total:0};for(const r of money){if(r.n===0)financial.unknown++;else if(r.n>1)financial.conflict++;else if(r.b>0){financial.positive++;financial.total+=r.b}else if(r.b===0)financial.zero++;else financial.negative++}
-  const groups=k=>stmt("SELECT COALESCE(NULLIF("+k+",''),'Sin información') AS label,COUNT(DISTINCT id) AS count FROM registros"+where+" GROUP BY COALESCE(NULLIF("+k+",''),'Sin información') ORDER BY count DESC,label").all(...args);
+  const groups=k=>{const field=k==="period"?"canonical_period(period)":k;return stmt("SELECT COALESCE(NULLIF("+field+",''),'Sin información') AS label,COUNT(DISTINCT id) AS count FROM registros"+where+" GROUP BY COALESCE(NULLIF("+field+",''),'Sin información') ORDER BY count DESC,label").all(...args)};
   const courseStates={APROBADO:0,REPROBADO:0,"EN CURSO":0,OTROS:0};for(const r of stmt("SELECT status,COUNT(*) AS n FROM inscripciones_cursos"+where+" GROUP BY status").all(...args))courseStates[Object.hasOwn(courseStates,r.status)?r.status:"OTROS"]+=r.n;
   const categories=stmt("SELECT category AS label,COUNT(*) AS count FROM inscripciones_cursos"+where+" GROUP BY category ORDER BY count DESC,label").all(...args);
   return {...counts,states,courseStates,categories,financial,careers:groups("career"),periods:groups("period")};
