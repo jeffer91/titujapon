@@ -21,6 +21,7 @@ const assets = new Map([
   ["/",["index.html","text/html; charset=utf-8"]],
   ["/index.html",["index.html","text/html; charset=utf-8"]],
   ["/app.js",["app.js","text/javascript; charset=utf-8"]],
+  ["/excel-worker.js",["excel-worker.js","text/javascript; charset=utf-8"]],
   ["/firebase-connection.js",["firebase-connection.js","text/javascript; charset=utf-8"]],
   ["/cloud-backup.js",["cloud-backup.js","text/javascript; charset=utf-8"]],
   ["/vendor/xlsx.full.min.js",["node_modules/xlsx/dist/xlsx.full.min.js","text/javascript; charset=utf-8"]]
