@@ -94,7 +94,7 @@ async function openStudent(id,keepFilters=false){
   const rs=sqlite?await sqlite.detail(id):state.records.filter(r=>r.id===id);
   if(token!==studentDetailToken)return;
   if(!rs.length){studentId="";studentRecords=[];msg("student-status","No hay registros para esta identificación.");return}
-  studentRecords=rs;$("student-search").value=id;$("student-name").textContent=showValues(rs,"name");$("student-id").textContent="Identificación: "+id;
+  studentRecords=rs;$("student-results").hidden=true;$("student-search").value=id;$("student-name").textContent=showValues(rs,"name");$("student-id").textContent="Identificación: "+id;
   const names=distinct(rs,"name"),emails=distinct(rs,"email"),phones=distinct(rs,"phone"),warnings=[];
   if(new Set(names.map(norm)).size>1)warnings.push("Variantes de nombre: verificar identidad.");
   if(emails.length>1)warnings.push("Varios correos registrados.");
