@@ -1,0 +1,33 @@
+name: Validación SQLite
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'sqlite-*.cjs'
+      - 'mixed-bench.cjs'
+      - 'electron-*.cjs'
+      - 'app.js'
+      - 'excel-worker.js'
+      - 'excel-test.cjs'
+      - 'package.json'
+      - '.github/workflows/sqlite-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sqlite:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sintaxis
+        run: npm run check
+      - name: Pruebas SQLite
+        run: npm test
+      - name: Rendimiento mixto 15.000
+        run: npm run bench:mixed -- 15000
+      - name: Rendimiento mixto 100.000
+        run: npm run bench:mixed -- 100000
