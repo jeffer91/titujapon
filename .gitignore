@@ -1,0 +1,14 @@
+node_modules/
+dist/
+out/
+.env
+.env.*
+*.xlsx
+*.xls
+*.csv
+*.sqlite*
+*.db
+*respaldo*.json
+*incidencias*.json
+backups/
+.DS_Store
