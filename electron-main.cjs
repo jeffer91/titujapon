@@ -1,5 +1,5 @@
 "use strict";
-const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage } = require("electron");
 const http = require("node:http");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -17,6 +17,18 @@ async function registerDatabase(){
     });
   }
 }
+
+function registerSchedule(){
+ const file=path.join(app.getPath("userData"),"backup-schedule.enc");
+ const authorized=event=>{if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||![origin+"/",origin+"/index.html"].includes(event.senderFrame.url))throw Error("Acceso local no autorizado.")};
+ async function encryptionAvailable(){return process.platform==="win32"&&(typeof safeStorage.isAsyncEncryptionAvailable==="function"?await safeStorage.isAsyncEncryptionAvailable():safeStorage.isEncryptionAvailable())}
+ const encrypt=async value=>typeof safeStorage.encryptStringAsync==="function"?await safeStorage.encryptStringAsync(value):safeStorage.encryptString(value);
+ const decrypt=async value=>typeof safeStorage.decryptStringAsync==="function"?(await safeStorage.decryptStringAsync(value)).result:safeStorage.decryptString(value);
+ ipcMain.handle("titu:schedule-load",async event=>{authorized(event);if(!await encryptionAvailable())return null;try{return JSON.parse(await decrypt(await fs.readFile(file)))}catch(e){if(e.code==="ENOENT")return null;throw Error("No se pudo leer la configuración protegida de respaldo.")}});
+ ipcMain.handle("titu:schedule-save",async(event,value)=>{authorized(event);if(!await encryptionAvailable())throw Error("El cifrado seguro de Windows no está disponible.");if(!value||typeof value.uid!=="string"||value.uid.length>128||typeof value.space!=="string"||value.space.length<8||value.space.length>80||typeof value.phrase!=="string"||value.phrase.length<16||value.phrase.length>1024||typeof value.lastDay!=="string"||value.lastDay&&!/^\d{4}-\d{2}-\d{2}$/.test(value.lastDay))throw Error("Configuración de respaldo inválida.");const protectedValue=await encrypt(JSON.stringify({uid:value.uid,space:value.space,phrase:value.phrase,lastDay:value.lastDay}));const temp=file+".tmp";await fs.writeFile(temp,protectedValue,{mode:0o600});await fs.rename(temp,file);return true});
+ ipcMain.handle("titu:schedule-clear",async event=>{authorized(event);await fs.rm(file,{force:true});return true});
+}
+
 const assets = new Map([
   ["/",["index.html","text/html; charset=utf-8"]],
   ["/index.html",["index.html","text/html; charset=utf-8"]],
@@ -45,7 +57,7 @@ function startServer() {
   });
 }
 async function createWindow(){
-  win=new BrowserWindow({title:"TituJapón",width:1440,height:900,minWidth:850,minHeight:600,backgroundColor:"#f4f6fa",show:false,webPreferences:{preload:path.join(__dirname,"electron-preload.cjs"),nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,partition:"persist:titujapon",spellcheck:false}});
+  win=new BrowserWindow({title:"TituJapón",width:1440,height:900,minWidth:850,minHeight:600,backgroundColor:"#f4f6fa",show:false,webPreferences:{backgroundThrottling:false,preload:path.join(__dirname,"electron-preload.cjs"),nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,partition:"persist:titujapon",spellcheck:false}});
   Menu.setApplicationMenu(Menu.buildFromTemplate([{label:"Archivo",submenu:[{label:"Cerrar",role:"quit"}]},{label:"Edición",submenu:[{role:"undo"},{role:"redo"},{type:"separator"},{role:"cut"},{role:"copy"},{role:"paste"},{role:"selectAll"}]},{label:"Vista",submenu:[{role:"reload"},{role:"toggleDevTools"},{role:"resetZoom"},{role:"zoomIn"},{role:"zoomOut"},{role:"togglefullscreen"}]}]));
   win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
   win.webContents.on("will-navigate",(event,url)=>{if(url!==origin+"/"&&url!==origin+"/index.html")event.preventDefault()});
@@ -58,7 +70,7 @@ async function createWindow(){
 if(!app.requestSingleInstanceLock()) app.quit();
 else{
   app.on("second-instance",()=>{if(win){if(win.isMinimized())win.restore();win.focus()}});
-  app.whenReady().then(async()=>{await registerDatabase();await startServer();await createWindow()}).catch(e=>{dialog.showErrorBox("TituJapón","No se pudo iniciar la aplicación. Comprueba npm install y que el puerto "+port+" esté libre.\n"+e.message);app.quit()});
+  app.whenReady().then(async()=>{await registerDatabase();registerSchedule();await startServer();await createWindow()}).catch(e=>{dialog.showErrorBox("TituJapón","No se pudo iniciar la aplicación. Comprueba npm install y que el puerto "+port+" esté libre.\n"+e.message);app.quit()});
   app.on("activate",()=>{if(!win&&server?.listening)createWindow().catch(e=>dialog.showErrorBox("TituJapón",e.message))});
   app.on("window-all-closed",()=>{if(process.platform!=="darwin")app.quit()});
   app.on("before-quit",event=>{if(closingDatabase){event.preventDefault();return}if(!store){server?.close();return}event.preventDefault();closingDatabase=true;const current=store;current.close().catch(e=>console.error("Cierre SQLite:",e.message)).finally(()=>{store=null;closingDatabase=false;server?.close();app.quit()})});
