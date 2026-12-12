@@ -50,13 +50,31 @@ try{
  assert.deepEqual(db.integrity().integrity,["ok"]);
  db.close();db=openStore(path.join(dir,"test.sqlite"));
  assert.equal(db.snapshot().rev,4);assert.equal(db.snapshot().records.length,3);
- console.log("OK: migración, persistencia, búsqueda, índices, paginación, saldos, revisiones, rollback e integridad.");
+ const course={type:"curso",id,name:"ANA PRUEBA",career,course:"EXAMEN COMPLEXIVO 2026-1",parallel:"A",startDate:"2026-08-31",endDate:"2026-10-10",category:"TITULACIÓN",periodHint:"2026-1",period:"",level:"",site:"QUITO",modality:"",shift:"PRESENCIAL",grade:0,status:"APROBADO",withdrawn:"NO",origins:[{source:"FICTICIO",row:2,original:{}}]};
+ course.key=JSON.stringify(["curso",id,course.course,course.parallel,course.startDate,course.endDate]);
+ assert.equal(db.commit({expectedRev:4,records:[course],history:legacy.history,issues:legacy.issues}).changed,1);
+ assert.equal(db.query({view:"curso",search:"PRUE"}).total,1);
+ assert.equal(db.query({view:"students",search:"012345"}).total,1);
+ assert.equal(db.detail(id).length,4);
+ assert.equal(db.statistics().courses,1);
+ assert.equal(db.statistics().courseStates.APROBADO,1);
+ assert.equal(db.statistics().grades,2);
+ assert.equal(db.statistics().average,8.75);
+ assert.equal(db.query({view:"financial"}).total,1);
+ const confirmed={...course,period};
+ assert.equal(db.commit({expectedRev:5,records:[confirmed],history:legacy.history,issues:legacy.issues}).changed,1);
+ assert.equal(db.query({view:"curso",period}).total,1);
+ assert.equal(db.snapshot().records.length,4);
+ assert.equal(db.integrity().foreignKeys,0);
+ assert.deepEqual(db.integrity().integrity,["ok"]);
+ db.close();db=openStore(path.join(dir,"test.sqlite"));assert.equal(db.detail(id).length,4);
+ console.log("OK: migración, persistencia, búsqueda, índices, paginación, saldos, cursos, períodos, revisiones, rollback e integridad.");
  if(process.argv.includes("--bench")){
   const n=100000,records=[];
   for(let i=0;i<n;i++){
    const student=String(i+1000000000),r=make("nota","ASIGNATURA A",0);r.id=student;r.name="ESTUDIANTE FICTICIO "+student;r.key=JSON.stringify(["nota",student,career,"3","HIBRIDA","NOCTURNA",period,r.subject]);records.push(r);
   }
-  console.time("Importación 100.000");db.commit({expectedRev:4,records,history:legacy.history,issues:legacy.issues});console.timeEnd("Importación 100.000");
+  console.time("Importación 100.000");db.commit({expectedRev:6,records,history:legacy.history,issues:legacy.issues});console.timeEnd("Importación 100.000");
   console.time("Consulta paginada 100.000");assert.equal(db.query({view:"nota",career,period,limit:50}).rows.length,50);console.timeEnd("Consulta paginada 100.000");
   console.time("Búsqueda identificación");assert.equal(db.query({view:"students",search:"1000099999"}).total,1);console.timeEnd("Búsqueda identificación");
   assert.equal(db.integrity().foreignKeys,0);
