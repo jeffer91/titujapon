@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    match /usuarios/{uid}/respaldos/{space} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['version','revision','count','salt','iv','format','autoDay','updatedAt'])
+        && request.resource.data.version == 1
+        && request.resource.data.revision is string
+        && request.resource.data.revision.size() == 36
+        && request.resource.data.count is int
+        && request.resource.data.count >= 1
+        && request.resource.data.count <= 38
+        && request.resource.data.salt is string
+        && request.resource.data.iv is string
+        && request.resource.data.format in ['gzip','json']
+        && request.resource.data.autoDay is string
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+      match /fragmentos/{fragment} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['data'])
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 160000;
+        allow update, delete: if false;
+      }
+    }
+    // Sin acceso público, ni acceso a los antiguos respaldos sin propietario.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
