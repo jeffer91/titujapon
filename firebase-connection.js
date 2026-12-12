@@ -14,8 +14,8 @@ const readButton = document.getElementById("firebase-read");
 const report = (message, state="neutral") => { status.textContent=message; status.dataset.state=state; };
 async function main() {
   try {
-    const [{initializeApp},{getFirestore,doc,setDoc,getDoc}] = await Promise.all([
-      import(sdk+"firebase-app.js"), import(sdk+"firebase-firestore-lite.js")
+    const [{initializeApp},{getFirestore,doc,setDoc,getDocFromServer}] = await Promise.all([
+      import(sdk+"firebase-app.js"), import(sdk+"firebase-firestore.js")
     ]);
     const db=getFirestore(initializeApp(firebaseConfig));
     const ref=doc(db,"pruebas_titujapon","conexion");
@@ -28,7 +28,7 @@ async function main() {
           token=crypto.randomUUID();
           await setDoc(ref,{tipo:"prueba_ficticia",token,fecha:new Date().toISOString()});
         }
-        const snap=await getDoc(ref);
+        const snap=await getDocFromServer(ref);
         if(write && (!snap.exists() || snap.data().token!==token)) throw new Error("La lectura no coincide con la escritura; repite la prueba.");
         report(write?"Conexión verificada: escritura y lectura correctas.":snap.exists()?"Lectura correcta: documento de prueba encontrado.":"Lectura correcta: aún no existe un documento de prueba.","ok");
       } catch(e) {
