@@ -1,4 +1,4 @@
-# TituJapón — 0.6
+# TituJapón — 0.7
 
 ## Modo escritorio (Windows, macOS, Linux)
 Requisitos: Git y Node.js 22.13 o superior, con npm. Desde la terminal:
@@ -47,3 +47,6 @@ Pruebas sintéticas del núcleo: formato matriculados, duplicados, identificaci�
 
 ## Versión 0.6
 Carga compacta, registro de períodos desde el campo de carga y catálogo persistente. Se conserva el período del encabezado de cada matriz; cuando no consta, debe elegirse uno común para esos archivos (si corresponden a períodos diferentes, cargar por separado). La vista previa identifica el origen del período por hoja. Los registros históricos sin período conservan sus claves; se pueden localizar con el filtro Sin período, y no se reasignan ni eliminan automáticamente. Registrar un período no crea estudiantes. La pantalla Estadísticas combina período, carrera, sede, modalidad, jornada y nivel, con agregaciones SQLite en Electron y alternativa en memoria en web. La sede solo filtra datos explícitos, no se infiere para calificaciones. Indicadores de asignaturas, no de titulación; los saldos se cuentan por estudiante y período sin duplicarlos. Pruebas sintéticas de interpretación de períodos y estadísticas web superadas; pruebas SQLite ampliadas en npm test, pendientes de ejecución integral en escritorio.
+
+## Versión 0.7: ficha estudiantil
+Nueva pantalla con búsqueda por identificación o nombre, resultados paginados, ficha única por identificación y acceso desde Base de datos. SQLite utiliza sus consultas indexadas; web conserva la alternativa IndexedDB. Datos personales y variantes, filtros por período y carrera, matrículas, calificaciones, estados, saldo agrupado sin sumar repetidos, conflictos, referencias a archivos y filas, incidencias por identificación, edición de registros e impresión. Las incidencias y contactos abarcan toda la ficha; las tablas académicas y financieras se filtran. Los datos sin período se mantienen separados. La matriz de cursos todavía no se importa y la sección de cursos informa esa limitación; no se certifican requisitos de titulación. No hay cambios de esquema ni nuevas dependencias. Cinco pruebas sintéticas de consolidación y filtros superadas; falta comprobar la interfaz y la impresión en Electron.
