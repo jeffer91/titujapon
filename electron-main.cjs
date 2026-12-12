@@ -1,10 +1,20 @@
 "use strict";
-const { app, BrowserWindow, Menu, dialog } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
 const http = require("node:http");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const host = "127.0.0.1", port = 43187, origin = "http://"+host+":"+port;
-let server, win;
+let server, win, store;
+const {openStore}=require("./sqlite-store.cjs");
+function registerDatabase(){
+  store=openStore(path.join(app.getPath("userData"),"titujapon.sqlite"));
+  for(const name of ["info","snapshot","migrate","commit","query","detail","integrity"]){
+    ipcMain.handle("titu:"+name,(event,arg)=>{
+      if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||![origin+"/",origin+"/index.html"].includes(event.senderFrame.url))throw Error("Acceso local no autorizado.");
+      return store[name](arg);
+    });
+  }
+}
 const assets = new Map([
   ["/",["index.html","text/html; charset=utf-8"]],
   ["/index.html",["index.html","text/html; charset=utf-8"]],
@@ -32,7 +42,7 @@ function startServer() {
   });
 }
 async function createWindow(){
-  win=new BrowserWindow({title:"TituJapón",width:1440,height:900,minWidth:850,minHeight:600,backgroundColor:"#f4f6fa",show:false,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,partition:"persist:titujapon",spellcheck:false}});
+  win=new BrowserWindow({title:"TituJapón",width:1440,height:900,minWidth:850,minHeight:600,backgroundColor:"#f4f6fa",show:false,webPreferences:{preload:path.join(__dirname,"electron-preload.cjs"),nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,partition:"persist:titujapon",spellcheck:false}});
   Menu.setApplicationMenu(Menu.buildFromTemplate([{label:"Archivo",submenu:[{label:"Cerrar",role:"quit"}]},{label:"Edición",submenu:[{role:"undo"},{role:"redo"},{type:"separator"},{role:"cut"},{role:"copy"},{role:"paste"},{role:"selectAll"}]},{label:"Vista",submenu:[{role:"reload"},{role:"toggleDevTools"},{role:"resetZoom"},{role:"zoomIn"},{role:"zoomOut"},{role:"togglefullscreen"}]}]));
   win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
   win.webContents.on("will-navigate",(event,url)=>{if(url!==origin+"/"&&url!==origin+"/index.html")event.preventDefault()});
@@ -45,8 +55,8 @@ async function createWindow(){
 if(!app.requestSingleInstanceLock()) app.quit();
 else{
   app.on("second-instance",()=>{if(win){if(win.isMinimized())win.restore();win.focus()}});
-  app.whenReady().then(async()=>{await startServer();await createWindow()}).catch(e=>{dialog.showErrorBox("TituJapón","No se pudo iniciar la aplicación. Comprueba npm install y que el puerto "+port+" esté libre.\n"+e.message);app.quit()});
+  app.whenReady().then(async()=>{registerDatabase();await startServer();await createWindow()}).catch(e=>{dialog.showErrorBox("TituJapón","No se pudo iniciar la aplicación. Comprueba npm install y que el puerto "+port+" esté libre.\n"+e.message);app.quit()});
   app.on("activate",()=>{if(!win&&server?.listening)createWindow().catch(e=>dialog.showErrorBox("TituJapón",e.message))});
   app.on("window-all-closed",()=>{if(process.platform!=="darwin")app.quit()});
-  app.on("before-quit",()=>server?.close());
+  app.on("before-quit",()=>{server?.close();if(store){store.close();store=null}});
 }
