@@ -1,7 +1,7 @@
 {
   "name": "titujapon",
   "productName": "TituJapón",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Gestión académica de titulación, modo escritorio y web",
   "main": "electron-main.cjs",
