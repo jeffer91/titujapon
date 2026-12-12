@@ -3,14 +3,14 @@
 Prototipo inicial de una aplicación de gestión de titulación para el Instituto Japón. No constituye un sistema oficial ni está autorizado para procesar expedientes reales.
 
 ## Ejecución
-Abrir index.html en un navegador. No requiere instalación, dependencias ni claves. GitHub Pages puede utilizarse para publicar exclusivamente esta demostración cuando se configure.
+Abrir mediante GitHub Pages o un servidor HTTP local (no mediante file://). Requiere internet para el SDK de Firebase. No requiere npm ni inicio de sesión.
 
-## Estado 0.1
+## Estado 0.2
 - Navegación responsive de diez módulos.
 - Panel de indicadores calculados a partir de seis registros ficticios.
 - Filtros por carrera, período y código ficticio.
 - Estudiantes y reportes: consulta demostrativa; restantes módulos: marcadores de posición.
-- No existe persistencia, importación, autenticación, exportación ni integración en esta versión.
+- Conexión configurada a Cloud Firestore mediante SDK modular CDN. Prueba manual de lectura y escritura sobre pruebas_titujapon/conexion, solo datos ficticios. No existe persistencia de estudiantes, importación, autenticación ni exportación.
 
 ## Alcance propuesto
 1. Estudiantes e importación con validación de datos y duplicados.
@@ -28,4 +28,4 @@ Flujo institucional real, modalidades, requisitos, reglas de aprobación, respon
 Este repositorio es público. No incluir nombres de estudiantes, identificaciones, notas, expedientes, contraseñas, tokens ni documentos internos. Antes de utilizar datos reales, contar con autorización institucional, backend con autenticación y permisos en servidor, almacenamiento protegido, controles de acceso, auditoría y pruebas de seguridad. No almacenar expedientes en localStorage ni en GitHub Pages. Las decisiones de infraestructura y tratamiento de datos requieren aprobación institucional.
 
 ## Verificación
-Revisar navegación, filtros, búsqueda por código (confirmar con Enter o al salir del campo), estados vacíos, recuentos y diseño móvil. La ejecución del navegador todavía no se ha validado.
+Revisar navegación, filtros, búsqueda por código (confirmar con Enter o al salir del campo), estados vacíos, recuentos y diseño móvil. La ejecución del navegador y la conexión efectiva todavía no se han validado. Pulsar Probar lectura y escritura y comprobar el resultado en pantalla.
