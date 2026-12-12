@@ -1,31 +1,20 @@
-# TituJapón
+# TituJapón — 0.3
 
-Prototipo inicial de una aplicación de gestión de titulación para el Instituto Japón. No constituye un sistema oficial ni está autorizado para procesar expedientes reales.
+Aplicación preliminar de gestión académica para titulación. Código en main, sin expedientes reales en el repositorio. Abrir por HTTPS mediante GitHub Pages (si está habilitado) o servidor HTTP local.
 
-## Ejecución
-Abrir mediante GitHub Pages o un servidor HTTP local (no mediante file://). Requiere internet para el SDK de Firebase. No requiere npm ni inicio de sesión.
+## Pantallas
+- Carga: varios archivos XLSX/XLS, arrastrar y soltar, portapapeles tabulado, vista previa, informe JSON de incidencias, confirmación de guardado e historial.
+- Base de datos: IndexedDB, estudiantes agrupados por identificación, matrículas, notas, financiero sin sumar saldos repetidos, filtros, paginación, ficha, edición de campos no identificadores con historial y exportación XLSX.
+- Sincronización: respaldo JSON local, combinación con validación, prueba Firestore ficticia y respaldo remoto cifrado por espacio y frase (sin cuenta ni login). No es sincronización automática por registro.
 
-## Estado 0.2
-- Navegación responsive de diez módulos.
-- Panel de indicadores calculados a partir de seis registros ficticios.
-- Filtros por carrera, período y código ficticio.
-- Estudiantes y reportes: consulta demostrativa; restantes módulos: marcadores de posición.
-- Conexión configurada a Cloud Firestore mediante SDK modular CDN. Prueba manual de lectura y escritura sobre pruebas_titujapon/conexion, solo datos ficticios. No existe persistencia de estudiantes, importación, autenticación ni exportación.
+## Formatos
+Matriculados: encabezado con IDENTIFICACION, APELLIDOS, NOMBRES, NIVEL, CARRERA, JORNADA, MODALIDAD, SEDE, las dos columnas de reprobadas y COORDINACIÓN.
+Calificaciones: fila PERIODO antes de encabezados, NOMBRE DEL ESTUDIANTE, CEDULA, CORREO INSTITUCIONAL, TELÉFONO CELULAR, CARRERA, MODALIDAD, JORNADA, NIVEL, ASIGNATURA, DOCENTE, NOTA FINAL, ASISTENCIA, ESTADO y SALDO FINANCIERO. El período de matrículas queda vacío si no consta. No se infieren cédulas de nueve dígitos ni se aceptan identificaciones de otros formatos en esta versión. Las notas observadas se validan 0–10 y asistencia 0–100; no se infiere aprobación.
+Se preservan ceros iniciales, fuentes y valores originales. Claves académicas compuestas; coincidencias exactas se consolidan, vacíos no borran valores, contradicciones se retienen. Una corrección dudosa debe revisarse y reimportarse o editarse manualmente si existe el registro. La ficha agrupa por identificación, sin resolver automáticamente variaciones de nombres.
 
-## Alcance propuesto
-1. Estudiantes e importación con validación de datos y duplicados.
-2. Catálogos configurables de carreras, sedes, períodos y cohortes.
-3. Requisitos, responsables y evidencias.
-4. Modalidades, rúbricas, evaluaciones y reglas versionadas.
-5. Tutorías, tribunales, defensas y cronogramas.
-6. Actas, expedientes y reportes de eficiencia terminal.
-7. Accesos por rol, auditoría y copias de seguridad.
+## Firebase
+Proyecto japon-49890. Configuración web pública. No enviar expedientes en claro. El respaldo remoto se comprime si el navegador lo permite y se cifra AES-256-GCM con clave PBKDF2-SHA256, sal aleatoria, 600000 iteraciones; se divide en fragmentos y guarda mediante transacción. La frase no se almacena. Antes de modificar un respaldo existente se requiere haberlo descargado/combinarlo en la sesión, y la revisión remota debe coincidir. Los conflictos bloquean la subida posterior. Límite aproximado de 6 MB cifrados en base64. Revisiones antiguas se conservan y pueden consumir cuota.
+Reglas públicas permiten a terceros leer metadatos, borrar o reemplazar respaldos y consumir cuota. El cifrado protege el contenido frente a lectura sin la frase, no disponibilidad ni control de acceso. No usar como sistema oficial sin autorización, autenticación y reglas restrictivas. Proteger también los respaldos JSON locales y el perfil del navegador. No hay service worker; la carga inicial y dependencias CDN requieren internet.
 
-## Pendiente de confirmar
-Flujo institucional real, modalidades, requisitos, reglas de aprobación, responsables, plantillas, fuentes de datos y usuarios. No trasladar reglas ni datos de otra institución sin validación.
-
-## Seguridad y privacidad
-Este repositorio es público. No incluir nombres de estudiantes, identificaciones, notas, expedientes, contraseñas, tokens ni documentos internos. Antes de utilizar datos reales, contar con autorización institucional, backend con autenticación y permisos en servidor, almacenamiento protegido, controles de acceso, auditoría y pruebas de seguridad. No almacenar expedientes en localStorage ni en GitHub Pages. Las decisiones de infraestructura y tratamiento de datos requieren aprobación institucional.
-
-## Verificación
-Revisar navegación, filtros, búsqueda por código (confirmar con Enter o al salir del campo), estados vacíos, recuentos y diseño móvil. La ejecución del navegador y la conexión efectiva todavía no se han validado. Pulsar Probar lectura y escritura y comprobar el resultado en pantalla.
+## Pruebas
+Pruebas sintéticas del núcleo: formato matriculados, duplicados, identificación incompleta, cero inicial, nivel, nota decimal, saldo vacío, período, reimportación y conflicto; las tres secuencias JavaScript se comprobaron sintácticamente. Pendiente prueba end-to-end en navegador con IndexedDB, SheetJS, matrices completas y conexión Firebase. No se han subido archivos de estudiantes ni se han cambiado reglas remotas.
