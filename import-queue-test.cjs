@@ -21,8 +21,8 @@ assert.equal(t.summarizeStats([old,a.parsed[0]],{period:"ABRIL 2026 - SEPTIEMBRE
 const cloud=fs.readFileSync(path.join(__dirname,"cloud-backup.js"),"utf8");
 const scheduler=new Function("window",cloud+"\nreturn {dueDay};")({});
 assert.equal(scheduler.dueDay(new Date("2026-12-12T21:44:00Z"),""),"");assert.equal(scheduler.dueDay(new Date("2026-12-12T21:45:00Z"),""),"2026-12-12");assert.equal(scheduler.dueDay(new Date("2026-12-12T23:00:00Z"),"2026-12-12"),"");assert.equal(scheduler.dueDay(new Date("2026-12-13T22:00:00Z"),"2026-12-12"),"2026-12-13");
-(async()=>{const sequence=[];t.configureQueue(async(file)=>{sequence.push(file.name);if(file.name==="mal.xlsx")throw Error("Error simulado");if(file.name==="uno.xlsx")t.queue().push(entry("tres.xlsx","3"));return [a]},async buffer=>buffer);
-const entry=(name,hash)=>({name,file:{name,arrayBuffer:async()=>hash},period:"P",status:"pending"});
+(async()=>{t.setState(base);const sequence=[];t.configureQueue(async(file)=>{sequence.push(file.name);if(file.name==="mal.xlsx")throw Error("Error simulado");if(file.name==="uno.xlsx")t.queue().push(entry("tres.xlsx","3"));return [a]},async buffer=>buffer);
+const entry=(name,hash)=>({name,file:{name,arrayBuffer:async()=>hash},period:"ABRIL 2026 - SEPTIEMBRE 2026",status:"pending"});
 t.queue().push(entry("uno.xlsx","1"),entry("mal.xlsx","2"),entry("copia.xlsx","1"));
 await t.runQueue();
 assert.deepEqual(sequence,["uno.xlsx","mal.xlsx","tres.xlsx"]);assert.deepEqual(t.queue().map(x=>x.status),["ready","failed","duplicate","ready"]);console.log("OK: períodos, contactos, duplicados históricos, cola continua y calendario diario; sin datos reales.")})().catch(e=>{console.error(e);process.exitCode=1});

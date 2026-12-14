@@ -12,7 +12,7 @@ for(const f of ["css/base.css","css/theme.css","assets/logo-japon.webp","assets/
 for(const m of app.matchAll(/\$\("([^"]+)"\)/g))assert.ok(ids.includes(m[1]),"Elemento requerido ausente: "+m[1]);
 assert.ok(html.includes('data-page="home" aria-current="true"'));
 assert.ok(html.includes('<section id="load" hidden>'));
-assert.ok(html.includes('Versión 0.12.0'));
+assert.ok(html.includes('Versión 0.13.0'));
 assert.ok(read("css/theme.css").includes("@media print"));
 assert.ok(electron.includes('partition:"persist:titujapon"'));
 assert.ok(electron.includes('port = 43187'));
