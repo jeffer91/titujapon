@@ -1,0 +1,16 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const app=fs.readFileSync(path.join(__dirname,"app.js"),"utf8").replace(/if\(typeof document!=="undefined"\)start\(\);\s*$/,"");
+const t=new Function("window",app+"\nreturn {parseRows,parseTituRows,plan,empty,tituEvidence,validateTituHistory,tituDate,parseWorkbookSheets};")({});
+const source="LISTADOS DEL EXAMEN COMPLEXIVO / Ficticia";
+const h=["CEDULA","NOMBRES COMPLETOS","CORREO","CARRERA","SEDE","OPORTUNIDAD","FECHA DEL EXAMEN COMPLEXIVO","NOTA","ESTADO","NOTA","ESTADO"];
+const rows=[[],h,["0123456789","ESTUDIANTE FICTICIO","a@example.test","CARRERA A","QUITO","SEGUNDA OPORTUNIDAD","02 DE OCTUBRE DEL 2026","8,33","APROBADO","9","APROBADO"],["123456789","OTRA PERSONA","b@example.test","CARRERA B","STD","","","4","RERPOBADO"]];
+const b=t.parseRows(rows,source);assert.equal(b.evidence.length,2);assert.equal(b.parsed.length,0);assert.equal(b.evidence[0].id,"0123456789");assert.equal(b.evidence[0].grade,8.33);assert.equal(b.evidence[0].date,"2026-10-02");assert.equal(b.evidence[0].values.filter(v=>v[1]==="NOTA").length,2);assert.equal(b.evidence[1].id,"");assert.equal(b.evidence[1].result,"REPROBADO");
+const a=t.parseRows([["ACTAS DE GRADO","NOMBRE DEL ESTUDIANTE","FECHA","RESPOSABLE","REGISTRO DE TITULO"],["12","ESTUDIANTE FICTICIO","2026-08-06","PERSONA FICTICIA","SI"]],"ACTAS DE GRADO / Ficticia");assert.equal(a.evidence[0].kind,"acta");assert.equal(a.evidence[0].id,"");assert.equal(a.evidence[0].acta,"12");assert.equal(a.evidence[0].registration,"SI");
+const p=t.plan([a,b],t.empty());assert.equal(p.records.length,0);assert.equal(p.newEvidence.length,3);const base={...t.empty(),history:[{type:"Importación documental de titulación",evidence:p.newEvidence}]};assert.equal(t.tituEvidence(base.history).length,3);assert.equal(t.plan([a,b],base).counts.evidenceDuplicate,3);t.validateTituHistory(base.history);
+const s=t.parseRows([["IDENTIFICACION","APELLIDOS Y NOMBRES:","SEDE","JORNADA","CARRERA","EMAIL INSTITUCIONAL","PERIODO","FECHA DEL EXAMEN COMPLEXIVO"],["0123456789","PENDIENTE GRADUAR","ESTUDIANTE FICTICIO","QUITO","HIBRIDA","CARRERA A","a@example.test","2025-01"]],source);assert.equal(s.evidence[0].career,"CARRERA A");assert.equal(s.evidence[0].name,"ESTUDIANTE FICTICIO");
+const parallel=t.parseRows([[...h.slice(0,9),"",...h.slice(0,9)],["0123456789","ESTUDIANTE FICTICIO","a@example.test","CARRERA A","QUITO","","","8","APROBADO","","0123456790","OTRA PERSONA","b@example.test","CARRERA B","STD","","","5","REPROBADO"]],source);assert.equal(parallel.evidence.length,2);
+const att=t.parseRows([["N°","NOMBRES COMPLETOS","FIRMA"],["1","ESTUDIANTE FICTICIO",""]],source);assert.equal(att.evidence[0].kind,"asistencia");assert.equal(att.evidence[0].id,"");
+assert.throws(()=>t.parseRows([["CEDULA","NOMBRES COMPLETOS","CARRERA","NOTA"],["0123456789","ESTUDIANTE FICTICIO","CARRERA A","9"]],"desconocido.xlsx"),/Encabezados/);
+assert.equal(t.tituDate("SEGUNDA OPORTUNIDAD"),"");assert.equal(t.tituDate("31 DE FEBRERO DEL 2026"),"");
+console.log("OK: importación documental, actas sin identidad, notas repetidas, encabezados paralelos, columnas desplazadas, deduplicación y separación académica.");

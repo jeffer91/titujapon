@@ -116,3 +116,5 @@ footer{border-top:1px solid var(--line);padding-top:12px;color:var(--muted);font
 @media(max-width:420px){.brand-text{display:none}.brand-logo{width:130px}#local-status{max-width:125px}.icon-button{flex-basis:32px;width:32px;height:32px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{padding:12px}.tile b{font-size:21px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media print{body.print-student{background:#fff}body.print-student .print-brand{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid var(--gold)}.print-brand img{width:190px;height:auto}body.print-student .tile,body.print-student .panel{box-shadow:none}body.print-student .layout{display:block}body.print-student main{padding:0}}
+
+#titu-table{max-height:65vh}#titu-table th{position:sticky;top:0;z-index:2}#titu-table td{font-size:12px}#student-titu{max-height:430px}
