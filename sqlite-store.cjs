@@ -102,13 +102,14 @@ function openStore(file){
   const canonical=canonicalPeriod(value);const aliases=stmt("SELECT nombre FROM periodos WHERE canonical_period(nombre)=?").all(canonical).map(x=>x.nombre);
   if(!aliases.length)aliases.push(String(value));clauses.push("period IN ("+aliases.map(()=>"?").join(",")+")");args.push(...aliases);
  }
+ function filterPeriodSet(values,clauses,args){if(values===undefined)return;if(!Array.isArray(values)||values.length>10000||values.some(v=>typeof v!=="string"||v.length>500))throw Error("Filtro de tipos inválido.");clauses.push("canonical_period(period) IN (SELECT value FROM json_each(?))");args.push(JSON.stringify([...new Set(values.map(canonicalPeriod))]))}
  function query(options={}){
   const {view="students",career="",period="",search="",offset=0,limit=50}=options;
   if(!["students","matricula","nota","financial","curso"].includes(view)||!Number.isSafeInteger(offset)||offset<0||!(limit===null||(Number.isSafeInteger(limit)&&limit>0&&limit<=500)))throw Error("Consulta inválida.");
   const source=view==="curso"?"inscripciones_cursos":view==="matricula"?"matriculas":view==="nota"||view==="financial"?"calificaciones":"registros";
   const clauses=[],args=[];
   if(career){clauses.push("career=?");args.push(String(career))}
-  if(period)periodFilter(period,clauses,args)
+  if(period)periodFilter(period,clauses,args);filterPeriodSet(options.periodSet,clauses,args)
   const q=normalize(search);
   if(q){if(/^\d+$/.test(q)){clauses.push("id>=? AND id<?");args.push(q,q+"\uffff")}else if(hasFts&&[...q].length>=3){const phrase='"'+q.replace(/"/g,'""')+'"';const active=source==="registros"?[...tables,"inscripciones_cursos"]:[source];clauses.push("key IN ("+active.map(t=>"SELECT a.key FROM "+t+" a JOIN "+t+"_fts ON a.rowid="+t+"_fts.rowid WHERE "+t+"_fts MATCH ?").join(" UNION ALL ")+")");args.push(...active.map(()=>phrase));clauses.push("instr(name_norm,?)>0");args.push(q)}else{clauses.push("instr(name_norm,?)>0");args.push(q)}}
   const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
@@ -124,7 +125,7 @@ function openStore(file){
  function computeStatistics(filters={}){
   const clauses=[],args=[];
   for(const k of ["period","career","site","modality","shift","level"]){const v=filters[k];if(v===undefined||v==="")continue;if(typeof v!=="string"||v.length>500)throw Error("Filtro inválido.");if(k==="period")periodFilter(v,clauses,args);else if(v==="__SIN_DATO__")clauses.push("("+k+" IS NULL OR "+k+"='')");else{clauses.push(k+"=?");args.push(v)}}
-  const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
+  filterPeriodSet(filters.periodSet,clauses,args);const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
   const counts=stmt("SELECT COUNT(DISTINCT id) AS students,COUNT(CASE WHEN type='matricula' THEN 1 END) AS matriculas,COUNT(CASE WHEN type='nota' THEN 1 END) AS grades,COUNT(CASE WHEN type='curso' THEN 1 END) AS courses,AVG(CASE WHEN type='nota' THEN grade END) AS average FROM registros"+where).get(...args);
   const states={APROBADO:0,REPROBADO:0,"EN CURSO":0,SUPLETORIO:0,OTROS:0};
   for(const r of stmt("SELECT status,COUNT(*) AS n FROM calificaciones"+where+" GROUP BY status").all(...args))states[Object.hasOwn(states,r.status)?r.status:"OTROS"]+=r.n;
@@ -137,7 +138,7 @@ function openStore(file){
  }
  function statistics(filters={}){
   const fields=["period","career","site","modality","shift","level"];
-  const k=json([meta().rev,...fields.map(f=>filters[f]??"")]);if(statsCache.has(k)){const result=statsCache.get(k);statsCache.delete(k);statsCache.set(k,result);return result}
+  const k=json([meta().rev,...fields.map(f=>filters[f]??""),filters.periodSet??null]);if(statsCache.has(k)){const result=statsCache.get(k);statsCache.delete(k);statsCache.set(k,result);return result}
   const result=computeStatistics(filters);statsCache.set(k,result);if(statsCache.size>32)statsCache.delete(statsCache.keys().next().value);return result;
  }
  function diagnostics(){

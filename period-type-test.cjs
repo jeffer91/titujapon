@@ -1,0 +1,17 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const app=fs.readFileSync(path.join(__dirname,"app.js"),"utf8").replace(/if\(typeof document!=="undefined"\)start\(\);\s*$/,"");
+const t=new Function("window",app+"\nreturn {makePeriod,periodCatalog,periodType,periodIdentity,canCreateTyped,classificationConflict,assertCatalogCompatible,validateImportPeriod,targetBatches,plan,empty,parseRows,gradeHeaders,verifyPriorAssignment,periodMatch,setState:x=>state=x};")({});
+const dates=t.makePeriod(10,2026,3,2027),r=t.makePeriod(10,2026,3,2027,"REGULAR"),l=t.makePeriod(10,2026,3,2027,"EN LINEA");
+const base={...t.empty(),history:[{type:"Registro de período",period:r},{type:"Registro de período",period:l}]};assert.equal(t.periodCatalog(base).length,2);assert.equal(t.periodType(r,base),"REGULAR");assert.equal(t.periodType(l,base),"EN LINEA");assert.throws(()=>t.canCreateTyped(r,base),/ya existen/);
+const grade=["ESTUDIANTE FICTICIO","0123456789","a@example.test","0999999999","CARRERA A","HIBRIDA","NOCTURNA","3","MATERIA","DOCENTE","8","100","APROBADO","0"];
+const batch=t.parseRows([["PERIODO: "+dates],["TIPO DE PERIODO","REGULAR"],t.gradeHeaders,grade],"prueba.xlsx",r);
+assert.equal(t.validateImportPeriod([batch],r,"",base).requiresReview,false);assert.throws(()=>t.validateImportPeriod([batch],l,"",base),/incompatible/);
+const unknown=t.parseRows([["PERIODO: "+dates],t.gradeHeaders,grade],"prueba.xlsx",l);assert.equal(t.validateImportPeriod([unknown],l,"",base).requiresReview,true);
+const one=t.targetBatches([batch],r,base),two=t.targetBatches([unknown],l,base);assert.equal(t.plan([...one,...two],base).records.length,2);assert.equal(one[0].parsed[0].period,r);assert.equal(two[0].parsed[0].period,l);
+const old={...t.empty(),history:[{type:"Registro de período",period:dates}]};assert.equal(t.periodType(dates,old),"SIN_CLASIFICAR");assert.throws(()=>t.canCreateTyped(r,old),/sin clasificar/);
+const classified={...old,history:[...old.history,{type:"Clasificación de período",period:dates,periodType:"REGULAR",date:"2026-12-14"}]};assert.equal(t.periodIdentity(dates,classified),r);assert.throws(()=>t.canCreateTyped(r,classified),/ya existen/);assert.equal(t.canCreateTyped(l,classified),true);
+t.setState(classified);assert.equal(t.periodMatch(dates,"__TIPO__REGULAR"),true);assert.equal(t.periodMatch(l,"__TIPO__REGULAR"),false);
+assert.throws(()=>t.verifyPriorAssignment("x",l,[{files:[{hash:"x",type:"nota",period:r,periodSource:"Excel"}]}],[],null),/otro período/);
+assert.throws(()=>t.assertCatalogCompatible({...classified,history:[...classified.history,{type:"Registro de período",period:r}]}),/claves distintas/);
+console.log("OK: tipos, claves separadas, clasificación antigua, bloqueo explícito, confirmación y protección de respaldo.");

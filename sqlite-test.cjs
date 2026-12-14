@@ -80,6 +80,15 @@ try{
   assert.equal(aliasDb.statistics().periods.length,1);
   assert.equal(aliasDb.snapshot().records[0].period,first.period);
   assert.equal(aliasDb.integrity().foreignKeys,0);
+  const regular=alias("REGULAR | OCTUBRE 2026 - MARZO 2027","MATERIA C"),online=alias("EN LINEA | OCTUBRE 2026 - MARZO 2027","MATERIA C");
+  assert.equal(aliasDb.commit({expectedRev:1,records:[regular,online],history:[],issues:[]}).changed,2);
+  assert.equal(aliasDb.query({view:"nota",period:regular.period}).total,1);
+  assert.equal(aliasDb.query({view:"nota",periodSet:[regular.period,canonical]}).total,3);
+  assert.equal(aliasDb.query({view:"nota",periodSet:[]}).total,0);
+  assert.equal(aliasDb.statistics({periodSet:[online.period]}).grades,1);
+  assert.equal(aliasDb.statistics({periodSet:[regular.period,canonical]}).grades,3);
+  assert.equal(aliasDb.query({view:"financial"}).total,3);
+  assert.equal(aliasDb.integrity().foreignKeys,0);
  }finally{aliasDb.close()}
  console.log("OK: migración, persistencia, búsqueda, índices, paginación, saldos, cursos, períodos equivalentes, revisiones, rollback e integridad.");
  if(process.argv.includes("--bench")){

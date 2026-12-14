@@ -8,7 +8,7 @@ const base={...t.empty(),history:[{type:"Registro de período",period:a},{type:"
 assert.equal(t.periodCatalog(base).length,2);
 const grade=["ESTUDIANTE FICTICIO","0123456789","a@example.test","0999999999","CARRERA A","HIBRIDA","NOCTURNA","3","MATERIA","DOCENTE","8","100","APROBADO","0"];
 const yes=t.parseRows([["PERIODO ACADEMICO: ABRIL 2026 A SEPTIEMBRE 2026"],t.gradeHeaders,grade],"prueba.xlsx",b);
-assert.equal(yes.period,a);assert.equal(t.validateImportPeriod([yes],a,"prueba.xlsx",base).requiresReview,false);assert.throws(()=>t.validateImportPeriod([yes],b,"prueba.xlsx",base),/incorrecto/);
+assert.equal(yes.period,a);assert.equal(t.validateImportPeriod([yes],a,"prueba.xlsx",base).requiresReview,true);assert.throws(()=>t.validateImportPeriod([yes],b,"prueba.xlsx",base),/incorrecto/);
 const no=t.parseRows([t.gradeHeaders,grade],"prueba.xlsx",b);assert.equal(t.validateImportPeriod([no],b,"prueba.xlsx",base).requiresReview,true);
 assert.throws(()=>t.validateImportPeriod([yes],t.HISTORY_MODE,"",base),/reservado/);
 const doc={type:"complexivo",period:"",periods:[a,b],parsed:[],evidence:[{period:a},{period:b}]};assert.throws(()=>t.validateImportPeriod([doc],a,"",base),/incorrecto/);assert.equal(t.validateImportPeriod([doc],t.HISTORY_MODE,"",base).requiresReview,true);

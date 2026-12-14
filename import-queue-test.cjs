@@ -25,4 +25,4 @@ assert.equal(scheduler.dueDay(new Date("2026-12-12T21:44:00Z"),""),"");assert.eq
 const entry=(name,hash)=>({name,file:{name,arrayBuffer:async()=>hash},period:"ABRIL 2026 - SEPTIEMBRE 2026",status:"pending"});
 t.queue().push(entry("uno.xlsx","1"),entry("mal.xlsx","2"),entry("copia.xlsx","1"));
 await t.runQueue();
-assert.deepEqual(sequence,["uno.xlsx","mal.xlsx","tres.xlsx"]);assert.deepEqual(t.queue().map(x=>x.status),["ready","failed","duplicate","ready"]);console.log("OK: períodos, contactos, duplicados históricos, cola continua y calendario diario; sin datos reales.")})().catch(e=>{console.error(e);process.exitCode=1});
+assert.deepEqual(sequence,["uno.xlsx","mal.xlsx","tres.xlsx"]);assert.deepEqual(t.queue().map(x=>x.status),["review","failed","duplicate","review"]);console.log("OK: períodos, contactos, duplicados históricos, cola continua y calendario diario; sin datos reales.")})().catch(e=>{console.error(e);process.exitCode=1});
